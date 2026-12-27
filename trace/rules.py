@@ -2,8 +2,9 @@
 
 Каждое правило смотрит на таблицу и возвращает сигналы. Сигнал говорит:
 какая операция, сколько баллов, почему, и сколько баллов получают оба счёта.
-Баллы операции и счетов разные: человек, у которого украли деньги, стоит
-в начале цепочки, но проверять в первую очередь нужно посредников.
+Баллы операции и счетов разные. Красными становятся счета, через которые схема
+работает: посредники, участники круга, сборщики. Начало и конец цепочки и счета
+с одной странной операцией получают средний риск: саму операцию видно в списке.
 """
 from dataclasses import dataclass
 
@@ -201,8 +202,8 @@ def rule_chain(df):
             signals.append(Signal(
                 row.transaction_id, "chain", 80,
                 f"Перевод {number} из {len(path)} в цепочке посредников {route}, всего за {total}",
-                sender_points=45 if first else 80,
-                receiver_points=70 if last else 80,
+                sender_points=15 if first else 80,
+                receiver_points=55 if last else 80,
                 sender_reason=f"Отсюда началась цепочка {route}. Владелец может быть и пострадавшим" if first else middle,
                 receiver_reason=f"Сюда пришли деньги в конце цепочки {route}" if last else middle,
             ))
@@ -228,7 +229,7 @@ def rule_split(df):
         for row in scheme["rows"]:
             incoming = row.receiver_account == scheme["source"]
             signals.append(Signal(
-                row.transaction_id, "split", 80, reason, 40 if incoming else 80, 80,
+                row.transaction_id, "split", 80, reason, 15 if incoming else 80, 80,
                 sender_reason=f"Отсюда пришли деньги, которые затем разделили. {reason}" if incoming else "",
             ))
     return signals
@@ -256,9 +257,9 @@ def rule_collector(df):
         gone = sum(r.amount for r in sent)
         if sent and gone >= KEEP_SHARE * collected and gone <= 1.1 * collected:
             text = f"На {account} прислали деньги {plural(people, 'отправитель', 'отправителя', 'отправителей')}, затем {gone / collected:.0%} ушло дальше"
-            signals += [Signal(r.transaction_id, "collector", 70, text, 20, 85,
+            signals += [Signal(r.transaction_id, "collector", 70, text, 5, 85,
                                sender_reason=f"Отправил деньги на счёт-сборщик {account}") for r in best]
-            signals += [Signal(r.transaction_id, "collector", 85, text, 85, 60,
+            signals += [Signal(r.transaction_id, "collector", 85, text, 85, 55,
                                receiver_reason=f"Получил деньги, собранные на {account}") for r in sent]
         elif group["sender_account"].nunique() < POPULAR_SENDERS:  # магазину и должны платить многие
             text = f"На {account} за двое суток прислали деньги {plural(people, 'отправитель', 'отправителя', 'отправителей')}, дальше они не ушли"
@@ -279,7 +280,7 @@ def rule_near_limit(df):
             close = group[(group["timestamp"] - row.timestamp).abs() <= day]
             if len(close) >= SERIES_COUNT:
                 text = f"{plural(len(close), 'перевод', 'перевода', 'переводов')} за сутки чуть ниже {money(limit)} одному получателю, всего {money(close['amount'].sum())}"
-                signals.append(Signal(row.transaction_id, "near_limit", 75, text, 75, 60))
+                signals.append(Signal(row.transaction_id, "near_limit", 75, text, 75, 50))
             else:
                 signals.append(Signal(row.transaction_id, "near_limit", 10,
                                       f"Сумма {money(row.amount)} чуть ниже {money(limit)}", 10, 0))
@@ -302,12 +303,12 @@ def rule_burst(df):
         if night_members:
             first = min(night_members.values(), key=lambda r: r.timestamp)
             text = f"Ночью с {first.timestamp:%H:%M} {sender} подряд отправил {plural(len(night_members), 'перевод', 'перевода', 'переводов')} разным получателям"
-            signals += [Signal(i, "night_burst", 75, text, 75, 25,
+            signals += [Signal(i, "night_burst", 75, text, 75, 10,
                                receiver_reason=f"Получил один из ночных переводов подряд от {sender}") for i in night_members]
         day = [i for i in members if i not in night_members]
         if day:
             text = f"{plural(len(day), 'перевод', 'перевода', 'переводов')} разным людям подряд днём. Похоже на зарплату, но можно уточнить"
-            signals += [Signal(i, "burst", 25, text, 30, 0) for i in day]
+            signals += [Signal(i, "burst", 25, text, 25, 0) for i in day]
         for row in rows:
             if row.timestamp.hour < NIGHT_END_HOUR and row.transaction_id not in night_members:
                 signals.append(Signal(row.transaction_id, "night", 10, f"Операция ночью, в {row.timestamp:%H:%M}", 5, 0))
@@ -317,6 +318,7 @@ def rule_burst(df):
 def rule_card_cities(df):
     """Одной картой нельзя платить в двух городах почти одновременно.
 
+    Обычно почти все операции счёта идут из одного города, поэтому такая пара заметна.
     Сам город баллов не даёт. Одна невозможная поездка даёт только 45 баллов,
     а выше 70 операция поднимается, если ещё и сумма резко выросла.
     """
@@ -333,7 +335,7 @@ def rule_card_cities(df):
             grew = second.amount >= 2 * first.amount
             if grew:
                 text += f", и вторая сумма больше в {second.amount / first.amount:.1f} раза"
-            signals.append(Signal(second.transaction_id, "card_cities", 75 if grew else 45, text, 75 if grew else 45, 0))
+            signals.append(Signal(second.transaction_id, "card_cities", 75 if grew else 45, text, 45, 0))
     return signals
 
 
@@ -358,11 +360,11 @@ def rule_unusual(df):
                 continue
             points = 50 if times >= VERY_UNUSUAL_TIMES else 40
             text = f"Сумма {money(row.amount)} в {plural(round(times), 'раз', 'раза', 'раз')} больше обычной для этого счёта"
-            signals.append(Signal(row.transaction_id, "unusual", points, text, points, 10))
+            signals.append(Signal(row.transaction_id, "unusual", points, text, points - 15, 10))
             known = (others[others["timestamp"] < row.timestamp]["receiver_account"] == row.receiver_account).any()
             if not known and popularity[row.receiver_account] < POPULAR_SENDERS:
                 signals.append(Signal(row.transaction_id, "new_receiver", 20,
-                                      f"Раньше этот счёт не переводил деньги на {row.receiver_account}", 20, 0))
+                                      f"Раньше этот счёт не переводил деньги на {row.receiver_account}", 10, 0))
     return signals
 
 

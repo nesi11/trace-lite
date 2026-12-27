@@ -55,6 +55,7 @@ def test_chain_of_intermediaries_is_high():
     ops, accounts, _ = scores([("01 10:00", "A", "B", 300000), ("01 10:20", "B", "C", 290000),
                                ("01 10:50", "C", "D", 280000)])
     assert (ops >= 70).all() and accounts["B"] >= 70 and accounts["C"] >= 70
+    assert accounts["A"] < 70 and accounts["D"] < 70  # начало и конец цепочки проверяют после посредников
 
 
 def test_slow_transfers_are_not_a_chain():
