@@ -24,9 +24,9 @@ def demo(client):
 
 def test_page_and_its_files_open(client):
     html = client.get("/").text
-    for name in ("style.css", "fonts.css", "theme.js", "graph.js", "app.js", "icon.svg", "owl.svg"):
+    for name in ("style.css", "fonts.css", "theme.js", "graph.js", "app.js", "icon.svg"):
         assert client.get("/" + name).status_code == 200
-        assert name in html or name == "owl.svg"
+        assert name in html
     assert client.get("/app.py").status_code == 404
 
 

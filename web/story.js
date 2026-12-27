@@ -40,8 +40,8 @@ function buildVan() {
   };
   const name = document.createElement("b");
   name.append("TRA", coinLetter("coin-inline"), "E");
-  const cab = svg("svg", { viewBox: "0 0 90 118" }, svg("path", { d: "M14 14H58L78 52H14z", fill: "#dff0ff", stroke: "#19294c", "stroke-width": 5, "stroke-linejoin": "round" }),
-    svg("path", { d: "M16 66H32", stroke: "#19294c", "stroke-width": 5, "stroke-linecap": "round" }), svg("circle", { cx: 80, cy: 88, r: 6, fill: "#ffc64b" }));
+  const cab = svg("svg", { viewBox: "0 0 90 118" }, svg("path", { d: "M14 14H58L78 52H14z", fill: "#dff0ff", stroke: "#19294c", "stroke-width": 3, "stroke-linejoin": "round" }),
+    svg("path", { d: "M16 66H32", stroke: "#19294c", "stroke-width": 3, "stroke-linecap": "round" }), svg("circle", { cx: 80, cy: 88, r: 6, fill: "#ffc64b" }));
   const leftDoor = face("door left", 70, 150, ""), rightDoor = face("door right", 70, 150, "");
   leftDoor.style.margin = rightDoor.style.margin = "0";
   const roof = face("body top", 280, 140, "");
@@ -244,7 +244,7 @@ function caseTower() {
   pick(0);
   return h("section", { class: "wrap page tower", "aria-label": "Башня дел" }, h("div", { class: "tower-text" }, h("h2", {}, "Выберите этаж, внутри дело"),
     h("p", { class: "lead" }, `Сверху самый высокий риск. ${state.cases.length > floors.length ? `Здесь первые ${floors.length} из ${state.cases.length}, остальные в разделе «Дела».` : ""}`), info),
-  h("div", { class: "tower-side" }, h("img", { class: "owl", src: "owl.svg", alt: "" }), building, h("div", { class: "ground" })));
+  h("div", { class: "tower-side" }, building, h("div", { class: "ground" })));
 }
 
 /* Собираем историю и двигаем её прокруткой */

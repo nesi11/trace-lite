@@ -204,13 +204,12 @@ function homePage() {
   const place = h("div", { style: "min-height:236px" });
   if (story) fill(place, api("case", { key: story.key }), data => moneyGraph(data, { autoplay: true, zoom: false, minScale: 0.5, onNode: openAccount }));
   const tale = homeStory();
-  const page = h("div", {}, h("section", { class: "wrap hero" },
+  const page = h("div", {}, h("section", { class: "night" }, h("div", { class: "wrap hero" },
     h("div", {}, h("h1", {}, "Найди, куда ушли деньги"),
       h("p", { class: "lead" }, "TRACE Lite проверяет переводы, собирает подозрительные в дела и простыми словами объясняет каждую оценку. Решение принимает человек."),
       h("div", { class: "row" }, h("a", { class: "btn", href: "#cases" }, "Разобрать дела"), h("button", { type: "button", class: "btn violet", onclick: chooseFile }, "Загрузить свой CSV"))),
-    h("div", {}, h("img", { class: "owl", src: "owl.svg", alt: "" }),
-      h("div", { class: "card" }, story ? [h("h3", {}, `${story.kind}: ${money(story.amount)}`), h("p", { class: "mute small-text" }, `Дело из открытого файла, риск ${story.risk}`), place]
-        : [h("h3", {}, "Схем из нескольких операций не найдено"), h("p", { class: "mute" }, "Отдельные операции со средним риском смотрите в разделе «Операции».")]))),
+    h("div", {}, h("div", { class: "card" }, story ? [h("h3", {}, `${story.kind}: ${money(story.amount)}`), h("p", { class: "mute small-text" }, `Дело из открытого файла, риск ${story.risk}`), place]
+        : [h("h3", {}, "Схем из нескольких операций не найдено"), h("p", { class: "mute" }, "Отдельные операции со средним риском смотрите в разделе «Операции».")])))),
   h("section", { class: "band" }, h("div", { class: "wrap" },
     h("h2", {}, cases.length ? `${plural(risky, "рискованная операция", "рискованные операции", "рискованных операций")}, а разобрать нужно ${plural(cases.length, "дело", "дела", "дел")}` : "Операций с высоким риском нет"),
     h("dl", { class: "facts" }, [["Всего операций", number(tx.length)], ["Счетов", number(accounts.length)], ["Общая сумма", money(tx.reduce((sum, t) => sum + t.amount, 0))], ["Период", `${day(first).slice(0, 5)} – ${day(last)}`]]
