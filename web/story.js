@@ -204,7 +204,8 @@ function daysStory() {
   let shown = 0;
   function draw(p) {
     const place = clamp(part(p, 0.04, 0.9)), today = Math.round(1 + place * (total - 1));
-    frames.forEach((frame, i) => { frame.style.opacity = clamp(1 - Math.abs(place * (FRAMES - 1) - i)); });
+    const at = place * (FRAMES - 1);   // новый кадр проявляется поверх старого, поэтому картинка не темнеет
+    frames.forEach((frame, i) => { frame.style.opacity = i > at ? clamp(at - i + 1) : at - i < 1 ? 1 : 0; });
     bar.style.width = place * 100 + "%";
     if (today === shown) return;
     shown = today;
