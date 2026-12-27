@@ -22,7 +22,8 @@ CHAIN_WINDOW = timedelta(hours=3)
 CHAIN_SHARE = (0.70, 1.00)
 RING_WINDOW = timedelta(hours=72)
 RING_MAX_LENGTH = 6
-SPLIT_COLLECT_WINDOW = timedelta(hours=2)
+SPLIT_WINDOW = timedelta(hours=3)          # за столько сумму раздали, и за столько же каждую часть переслали
+SPLIT_PART_SHARE = (0.75, 1.00)
 FAN_IN_SENDERS = 5
 GATHERING_SENDERS = 8
 MIN_HISTORY = 2               # столько других операций нужно, чтобы знать обычную сумму
@@ -31,6 +32,7 @@ SERIES_LIMIT_SHARE = 0.95     # серия сумм от 95% порога, од�
 ROUND_LIMITS = (50_000, 100_000, 200_000, 500_000, 1_000_000)
 NIGHT_END_HOUR = 6
 YOUNG_ACCOUNT_DAYS = 30
+UNUSUAL_RATIO = 10            # во сколько раз сумма больше обычной, чтобы считать её необычной
 SHOP_SENDERS = 10             # столько разных плательщиков обычно у магазина
 MAX_SPEED_KMH = 900           # быстрее пассажирского самолёта
 CITIES = {                    # широта, долгота
@@ -235,13 +237,13 @@ def find_split_and_collect(ctx: Context, out: Findings):
         if source.amount < BIG_AMOUNT:
             continue
         hub = source.receiver_account
-        parts = ctx.sent_after(hub, source.timestamp, TRANSIT_WINDOW)
+        parts = ctx.sent_after(hub, source.timestamp, SPLIT_WINDOW)
         if not 0.7 <= sum(p.amount for p in parts) / source.amount <= 1.05:
             continue
         collectors = defaultdict(list)
         for part in parts:
-            for row in ctx.sent_after(part.receiver_account, part.timestamp, SPLIT_COLLECT_WINDOW):
-                if 0.8 <= row.amount / part.amount <= 1:
+            for row in ctx.sent_after(part.receiver_account, part.timestamp, SPLIT_WINDOW):
+                if SPLIT_PART_SHARE[0] <= row.amount / part.amount <= SPLIT_PART_SHARE[1]:
                     collectors[row.receiver_account].append((part, row))
                     break
         for collector, pairs in collectors.items():
@@ -326,7 +328,7 @@ def find_series(ctx: Context, out: Findings):
                 out.schemes.append(Scheme("Ночная серия", list(series), [account] + [
                     r.receiver_account for r in series.values()]))
             else:
-                signal = Signal("day_series", 40, f"Серия из {plural(len(series), 'перевода', 'переводов', 'переводов')} за короткое время. "
+                signal = Signal("day_series", 25, f"Серия из {plural(len(series), 'перевода', 'переводов', 'переводов')} за короткое время. "
                                 "Может быть выплатой зарплаты, проверьте назначение")
             for tx_id in series:
                 out.transactions[tx_id].append(signal)
@@ -380,9 +382,12 @@ def find_impossible_travel(ctx: Context, out: Findings):
             ratio = ctx.ratio.get(row.transaction_id, 0)
             text = (f"Карта: {previous.city}, а через {minutes(row.timestamp - previous.timestamp)} мин "
                     f"уже {row.city} ({km:.0f} км), доехать невозможно")
-            strong = ratio >= 2
-            if strong:
+            growth = row.amount / previous.amount
+            strong = ratio >= 2 or growth >= 2
+            if ratio >= 2:
                 text += f"; сумма в {ratio:.1f} раза выше обычной"
+            elif strong:
+                text += f"; сумма в {growth:.1f} раза больше прошлой оплаты"
             signal = Signal("travel", 75 if strong else 40, text, strong)
             out.transactions[row.transaction_id].append(signal)
             out.accounts[account].append(signal)
@@ -402,12 +407,12 @@ def find_single_signs(ctx: Context, out: Findings):
         if ratio >= 5 and row.amount >= SCHEME_MIN_AMOUNT:
             text = f"Сумма в {times(ratio)} выше обычной для счёта"
             enough_history = len(ctx.sent[row.sender_account]) >= 4
-            if ratio >= 10 and row.amount >= BIG_AMOUNT and is_new and not is_shop and enough_history:
+            if ratio >= UNUSUAL_RATIO and row.amount >= BIG_AMOUNT and is_new and not is_shop and enough_history:
                 signals.append(Signal("amount", 70, text + ", получатель новый", True))
             else:
                 if is_shop:
                     text += ". Получатель похож на магазин: возможна крупная покупка"
-                signals.append(Signal("amount", 50 if ratio >= 10 else 30, text))
+                signals.append(Signal("amount", 50 if ratio >= UNUSUAL_RATIO else 30, text))
                 if is_new:
                     signals.append(Signal("new_receiver", 5, "Новый получатель"))
         elif row.transaction_id not in ctx.ratio and row.amount >= ctx.very_big:

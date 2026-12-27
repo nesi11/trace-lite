@@ -155,10 +155,10 @@ def make_world(seed: int) -> pd.DataFrame:
     return data
 
 
-def check(worlds: int = 20, first: int = 100) -> tuple[dict, pd.DataFrame]:
+def check(worlds: int = 20, first: int = 200) -> tuple[dict, pd.DataFrame]:
     """Общие числа и таблица по видам схем. Схема найдена, если 70+ получила хотя бы половина её операций.
 
-    Пороги мы настраивали на файлах 0-9, поэтому проверяем на других, начиная с номера 100.
+    Пороги мы настраивали на файлах 0-9, поэтому проверяем на других, начиная с номера 200.
     """
     parts = []
     for seed in range(first, first + worlds):

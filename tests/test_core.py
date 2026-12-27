@@ -106,3 +106,17 @@ def test_series_well_below_limit():
 
 def test_two_sums_below_limit_are_not_a_scheme():
     assert "Дробление" not in kinds([(f"2026-02-01 1{h}:00:00", "A", "X", 49900) for h in range(2)])
+
+
+def test_slow_split_is_found():
+    """Части ушли через полтора часа и ещё через два часа собрались на одном счёте."""
+    assert "Разделили и собрали" in kinds([
+        ("2026-02-01 12:00:00", "A", "X", 400000), ("2026-02-01 13:30:00", "X", "P", 200000),
+        ("2026-02-01 13:35:00", "X", "Q", 190000), ("2026-02-01 15:30:00", "P", "Z", 160000),
+        ("2026-02-01 15:35:00", "Q", "Z", 150000)])
+
+
+def test_salary_is_low_risk_in_demo_file():
+    tx = analyze(load_csv((ROOT / "data/transactions.csv").read_bytes())[0]).transactions
+    salary = tx[tx["sender_account"].isin(["ACC0033", "ACC0056", "ACC0094"])]
+    assert (salary["risk_score"] < 40).all()
