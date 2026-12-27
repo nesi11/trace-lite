@@ -117,3 +117,21 @@ def test_graph_shows_neighbours_and_scheme():
     schemes = list_schemes(data)
     assert [s.kind for s in schemes] == ["Цепочка посредников"]
     assert draw(graph).layout.annotations
+
+
+def test_new_fictional_data():
+    """Схемы из make_demo.py находятся, а зарплата, покупки и сборы не тревожат."""
+    from make_demo import make
+    demo = make(seed=1)
+    raw = demo.drop(columns=["case", "suspicious"]).to_csv(index=False).encode()
+    ops = score_all(load_csv(raw).data)[0].set_index("transaction_id").risk_score
+    high = demo["transaction_id"].map(ops) >= 70
+    assert high[demo["suspicious"]].mean() >= 0.9
+    assert high[~demo["suspicious"]].sum() <= 2
+
+
+def test_big_purchase_in_busy_shop_is_not_high():
+    rows = [(f"05 {8 + i // 4}:{i % 4 * 15:02}", f"P{i}", "SHOP", 4000) for i in range(20)]
+    rows += [(f"0{i} 12:00", "BUYER", "FRIEND", 5000) for i in range(1, 5)] + [("05 15:00", "BUYER", "SHOP", 900000)]
+    ops, _, _ = scores(rows)
+    assert (ops < 70).all()

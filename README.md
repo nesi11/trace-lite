@@ -23,6 +23,7 @@ streamlit run app.py
 - `trace/scoring.py`: оценка 0–100 и причины
 - `trace/graph.py`: граф связей и найденные схемы
 - `data/transactions.csv`: вымышленные данные организаторов
+- `data/demo.csv`: наши вымышленные операции для проверки, их создаёт `make_demo.py`
 
 ## Библиотеки и ИИ
 

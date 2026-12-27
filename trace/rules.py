@@ -260,7 +260,7 @@ def rule_collector(df):
                                sender_reason=f"Отправил деньги на счёт-сборщик {account}") for r in best]
             signals += [Signal(r.transaction_id, "collector", 85, text, 85, 60,
                                receiver_reason=f"Получил деньги, собранные на {account}") for r in sent]
-        else:
+        elif group["sender_account"].nunique() < POPULAR_SENDERS:  # магазину и должны платить многие
             text = f"На {account} за двое суток прислали деньги {plural(people, 'отправитель', 'отправителя', 'отправителей')}, дальше они не ушли"
             signals += [Signal(r.transaction_id, "fan_in", 20, text, 0, 25) for r in best]
     return signals
