@@ -30,6 +30,8 @@ python3 -m venv .venv
 
 Создать `results.csv` заново: `.venv\Scripts\python make_results.py`. Запустить тесты: `.venv\Scripts\python -m pytest`. На macOS и Linux вместо `.venv\Scripts\python` пишите `.venv/bin/python`.
 
+Для показа на новых данных есть `data/demo.csv`: 913 вымышленных операций, которые придумали мы сами.
+
 ### Какие файлы подходят
 
 - CSV с разделителем запятая, точка с запятой или табуляция, в кодировке UTF-8, UTF-16 или Windows-1251.
