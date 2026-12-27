@@ -203,7 +203,8 @@ function homePage() {
   const story = cases.find(c => c.kind === "Разделили и собрали") || cases.find(c => c.tx_ids.length > 1);
   const place = h("div", { style: "min-height:236px" });
   if (story) fill(place, api("case", { key: story.key }), data => moneyGraph(data, { autoplay: true, zoom: false, minScale: 0.5, onNode: openAccount }));
-  return h("div", {}, h("section", { class: "wrap hero" },
+  const tale = homeStory();
+  const page = h("div", {}, h("section", { class: "wrap hero" },
     h("div", {}, h("h1", {}, "Найди, куда ушли деньги"),
       h("p", { class: "lead" }, "TRACE Lite проверяет переводы, собирает подозрительные в дела и простыми словами объясняет каждую оценку. Решение принимает человек."),
       h("div", { class: "row" }, h("a", { class: "btn", href: "#cases" }, "Разобрать дела"), h("button", { type: "button", class: "btn violet", onclick: chooseFile }, "Загрузить свой CSV"))),
@@ -215,10 +216,13 @@ function homePage() {
     h("dl", { class: "facts" }, [["Всего операций", number(tx.length)], ["Счетов", number(accounts.length)], ["Общая сумма", money(tx.reduce((sum, t) => sum + t.amount, 0))], ["Период", `${day(first).slice(0, 5)} – ${day(last)}`]]
       .map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))),
     h("div", { class: "three" }, cases.slice(0, 3).map(c => caseCard(c))))),
+  tale,
   h("section", { class: "wrap page" }, h("h2", {}, "Как получается оценка"),
     h("div", { class: "how", style: "margin-top:24px" },
       h("div", { class: "card strong" }, h("h3", {}, "Сильный признак даёт 70 и больше"), h("p", {}, "Это целая схема: цепочка посредников, кольцо, сбор и вывод, дробление, ночная серия.")),
       h("div", { class: "card weak" }, h("h3", {}, "Слабые признаки дают не больше 65"), h("p", {}, "Ночь, новый счёт или крупная сумма бывают и у честных людей, поэтому одних их мало.")))));
+  page.addEventListener("shown", () => tale.start && tale.start());
+  return page;
 }
 
 /* Дела */
