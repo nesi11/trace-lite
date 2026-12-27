@@ -152,7 +152,7 @@ function picker(id, options, chosen, onpick) {
     line(now), h("span", { class: "chevron", "aria-hidden": "true" }));
   const search = h("input", { class: "field", type: "search", placeholder: options[0].group ? "Найти счёт или сумму" : "Найти счёт", role: "combobox", "aria-label": "Поиск в списке", "aria-expanded": "true", "aria-controls": id + "-list", autocomplete: "off", oninput: () => draw() });
   const list = h("div", { class: "pick-list", role: "listbox", id: id + "-list", "aria-label": "Варианты" });
-  const panel = h("div", { class: "pick-panel", hidden: true }, search, list);
+  const panel = h("div", { class: "pick-panel", hidden: true, tabindex: "-1" }, search, list); // tabindex: без него нажатие мышью уводит фокус, и список закрывается до выбора
   const box = h("div", { class: "picker" }, button, panel);
   const squeeze = text => text.toLowerCase().replace(/\s/g, "");
   let rows = [], active = 0;
@@ -361,10 +361,29 @@ function accountView(body, id) {
   load();
 }
 
+/* Проверка */
+function checkPage() {
+  const result = h("div", {}), start = h("button", { type: "button", class: "btn", onclick: async () => {
+    start.disabled = true; start.textContent = "Ищу схемы в 20 файлах…";
+    try { state.check = await api("check"); show(); } catch (error) { say(error.message, "bad"); start.disabled = false; start.textContent = "Запустить проверку"; }
+  } }, "Запустить проверку");
+  function show() {
+    const data = state.check, percent = value => `${Math.round(value * 100)}%`;
+    result.replaceChildren(h("div", { class: "scoreboard" }, h("div", { class: "card stack" },
+      [[percent(data.recall), "подброшенных операций нашли"], [percent(data.precision), "отмеченных действительно подозрительные"], [number(data.false), `ложных тревог из ${number(data.flagged)} отмеченных`]]
+        .map(([value, text]) => h("div", { class: "stat" }, h("b", {}, value), h("span", { class: "mute" }, text)))),
+    h("div", { class: "card" }, h("h3", { style: "margin-bottom:10px" }, "Сколько схем каждого вида нашли"), data.schemes.map(s => h("div", { class: "bar" }, h("span", {}, s.kind),
+      h("div", { class: "progress" }, h("i", { style: `width:${s.found / s.planted * 100}%` })), h("span", {}, `${s.found} из ${s.planted}`))))),
+    h("p", { class: "mute small-text", style: "margin-top:22px;max-width:52em" }, "Схема найдена, если высокий риск получила хотя бы половина её операций. Данные придумали мы сами, поэтому это не точность на реальных переводах и не оценка жюри."));
+  }
+  if (state.check) show(); else result.append(start);
+  return h("section", { class: "page" }, h("div", { class: "wrap" }, h("div", {}, h("h1", {}, "Проверяем сами себя"),
+    h("p", { class: "lead" }, "Программа придумывает 20 файлов, прячет в них схемы и смотрит, сколько найдёт. Часть схем нарочно труднее, чем ожидают правила.")), result));
+}
 const simple = (title, text) => h("section", { class: "page" }, h("div", { class: "wrap" }, h("h1", {}, title), h("p", { class: "lead" }, text)));
 
 /* Переходы и файл */
-const PAGES = { home: homePage, cases: casesPage, risks: risksPage, graph: graphPage };
+const PAGES = { home: homePage, cases: casesPage, risks: risksPage, graph: graphPage, check: checkPage };
 function show() {
   if (!state) return;
   let parts;
@@ -381,7 +400,8 @@ function show() {
   });
 }
 function open(data, name) {
-  state = { ...data };
+  const check = state && state.check;
+  state = { ...data, check };
   state.byId = new Map(data.transactions.map(t => [t.transaction_id, t]));
   state.accountById = new Map(data.accounts.map(a => [a.account, a]));
   state.oneYear = data.transactions[0].timestamp.slice(0, 4) === data.transactions[data.transactions.length - 1].timestamp.slice(0, 4);

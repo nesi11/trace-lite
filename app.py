@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 from collections import OrderedDict
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 from threading import Lock
 
@@ -15,6 +15,7 @@ from flask import Flask, Response, abort, jsonify, request
 from trace_lite.cases import STATUSES, build_cases
 from trace_lite.graph import build_graph, describe, layout_account, layout_flow, money_steps, neighborhood
 from trace_lite.loader import DataError, load_csv
+from trace_lite.quality import check
 from trace_lite.report import make_report
 from trace_lite.rules import BIG_AMOUNT
 from trace_lite.scoring import analyze, level, results_csv
@@ -193,6 +194,19 @@ def report():
 def get_results():
     return Response(results_csv(current(request.args.get("file")).analysis), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=results.csv"})
+
+
+@lru_cache(maxsize=1)
+def quality() -> dict:
+    totals, table = check()
+    return {**{name: float(value) for name, value in totals.items()},
+            "schemes": [{"kind": kind, "found": int(found), "planted": int(planted)}
+                        for kind, found, planted in table.itertuples(index=False)]}
+
+
+@app.get("/api/check")
+def get_check():
+    return jsonify(quality())
 
 
 @app.errorhandler(400)
