@@ -8,11 +8,10 @@ const part = (p, from, to) => clamp((p - from) / (to - from));   // какая �
 const smooth = x => x * x * (3 - 2 * x);
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-const WHEEL = 29;            // радиус колеса в размерах машины
 const VIEW = 1200;           // расстояние до камеры, то же число в perspective в style.css
 const DAY_MS = 86400000;
-// Доли прокрутки: погрузка монеты, дорога, разворот, двери, пролёт внутрь
-const LOAD = 0.26, ROAD = 0.68, TURN = 0.79, DOORS = 0.87;
+// Доли прокрутки: монета опускается, катится по счетам, сейф поворачивается, двери, пролёт внутрь
+const LOAD = 0.26, ROLL = 0.68, TURN = 0.79, DOORS = 0.87;
 
 /* Монета вместо буквы C */
 function coinLetter(cls) {
@@ -21,8 +20,8 @@ function coinLetter(cls) {
     svg("path", { d: "M67 34a24 24 0 1 0 0 32", fill: "none", stroke: "#19294c", "stroke-width": 12, "stroke-linecap": "round" }));
 }
 
-/* Машина: коробка из плоских граней. Нос смотрит вправо, двери слева */
-function buildVan() {
+/* Сейф: коробка из плоских граней, двери смотрят на нас */
+function buildSafe() {
   const face = (cls, w, h, move, ...inside) => {
     const node = document.createElement("div");
     node.className = "face " + cls;
@@ -30,44 +29,35 @@ function buildVan() {
     node.append(...inside);
     return node;
   };
-  const wheels = [];
-  const wheel = (x, z) => {
-    const disc = svg("svg", { viewBox: "-30 -30 60 60" },
-      svg("circle", { r: 27, fill: "#19294c" }), svg("circle", { r: 14, fill: "#dfe9f8" }),
-      svg("path", { d: "M0-13V13M-13 0H13", stroke: "#19294c", "stroke-width": 4 }));
-    wheels.push(disc);
-    return face("wheel", WHEEL * 2, WHEEL * 2, `translate3d(${x}px,78px,${z}px)`, disc);
-  };
-  const name = document.createElement("b");
-  name.append("TRA", coinLetter("coin-inline"), "E");
-  const cab = svg("svg", { viewBox: "0 0 90 118" }, svg("path", { d: "M14 14H58L78 52H14z", fill: "#dff0ff", stroke: "#19294c", "stroke-width": 3, "stroke-linejoin": "round" }),
-    svg("path", { d: "M16 66H32", stroke: "#19294c", "stroke-width": 3, "stroke-linecap": "round" }), svg("circle", { cx: 80, cy: 88, r: 6, fill: "#ffc64b" }));
-  const leftDoor = face("door left", 70, 150, ""), rightDoor = face("door right", 70, 150, "");
+  const dial = svg("svg", { viewBox: "-30 -30 60 60", class: "dial" }, svg("circle", { r: 24, fill: "#dfe9f8", stroke: "#0f1c38", "stroke-width": 3 }),
+    svg("path", { d: "M0-24V24M-24 0H24", stroke: "#0f1c38", "stroke-width": 4 }), svg("circle", { r: 8, fill: "#ffc64b", stroke: "#0f1c38", "stroke-width": 3 }));
+  const leftDoor = face("door left", 120, 240, ""), rightDoor = face("door right", 120, 240, "", dial);
   leftDoor.style.margin = rightDoor.style.margin = "0";
-  const roof = face("body top", 280, 140, "");
-  const van = document.createElement("div");
-  van.className = "van";
-  van.append(
-    face("inside", 278, 148, "translate3d(-50px,0,-68px)"), face("inside", 278, 148, "translate3d(-50px,0,68px)"),
-    face("inside bottom", 278, 138, "translate3d(-50px,73px,0) rotateX(90deg)"), face("inside end", 138, 148, "translate3d(88px,0,0) rotateY(-90deg)"),
-    face("cargo", 74, 74, "translate3d(50px,32px,0) rotateY(-90deg)", coinLetter("coin-face")),
-    face("body flank", 280, 150, "translate3d(-50px,0,70px)", name), face("body flank", 280, 150, "translate3d(-50px,0,-70px)"),
-    face("cab", 90, 118, "translate3d(135px,16px,66px)", cab), face("cab", 90, 118, "translate3d(135px,16px,-66px)"),
-    face("cab", 132, 118, "translate3d(180px,16px,0) rotateY(90deg)"), face("cab", 90, 132, "translate3d(135px,-43px,0) rotateX(90deg)"),
-    face("body", 140, 150, "translate3d(90px,0,0) rotateY(90deg)"), roof,
-    face("frame", 140, 150, "translate3d(-190px,0,0) rotateY(-90deg)", leftDoor, rightDoor),
-    wheel(-125, 72), wheel(120, 72), wheel(-125, -72), wheel(120, -72));
-  return { van, wheels, leftDoor, rightDoor, roof };
+  const safe = document.createElement("div");
+  safe.className = "safe";
+  safe.append(
+    face("inside", 238, 238, "translate3d(-118px,0,0) rotateY(90deg)"), face("inside", 238, 238, "translate3d(118px,0,0) rotateY(90deg)"),
+    face("inside bottom", 238, 238, "translate3d(0,118px,0) rotateX(90deg)"), face("inside bottom", 238, 238, "translate3d(0,-118px,0) rotateX(90deg)"),
+    face("inside end", 238, 238, "translate3d(0,0,-118px)"), face("cargo", 110, 110, "translate3d(0,60px,-50px)", coinLetter("coin-face")),
+    face("body", 240, 240, "translate3d(-120px,0,0) rotateY(90deg)"), face("body", 240, 240, "translate3d(120px,0,0) rotateY(90deg)"),
+    face("body top", 240, 240, "translate3d(0,-120px,0) rotateX(90deg)"), face("frame", 240, 240, "translate3d(0,0,120px)", leftDoor, rightDoor));
+  return { safe, leftDoor, rightDoor };
 }
 
-/* Остановки на дороге: по одной на каждый перевод дела */
-function roadStops(item) {
-  const rows = item.tx_ids.map(id => state.byId.get(id)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+/* Бледная сеть счетов на фоне */
+function network() {
+  const spots = Array.from({ length: 64 }, (_, i) => ({ x: 20 + i * 42, y: 20 + (i * 97) % 260 }));
+  const lines = spots.slice(3).map((spot, i) => `M${spots[i].x} ${spots[i].y}L${spot.x} ${spot.y}`).join("");
+  return svg("svg", { viewBox: "0 0 2720 300", class: "net", "aria-hidden": "true" }, svg("path", { d: lines }), ...spots.map((spot, i) => svg("circle", { cx: spot.x, cy: spot.y, r: i % 3 ? 5 : 8 })));
+}
+
+/* Остановки: по одной на каждый перевод дела */
+function transferStops(item, rows) {
   const wait = i => Math.round((new Date(rows[i].timestamp) - new Date(rows[i - 1].timestamp)) / 60000);
   const last = rows[rows.length - 1];
   return [
     h("article", { class: "stop first" }, h("h2", {}, `Проследим за ${money(rows[0].amount)}`),
-      h("p", { class: "lead" }, `${item.kind} из открытого файла. ${calmMotion.matches ? "Листайте вправо, чтобы пройти весь путь." : "Листайте вниз, и машина поедет по следу денег."}`)),
+      h("p", { class: "lead" }, `${item.kind} из открытого файла. ${calmMotion.matches ? "Листайте вправо, чтобы пройти весь путь." : "Листайте вниз: монета пойдёт по счетам, а лупа покажет риск каждого."}`)),
     ...rows.map((row, i) => h("article", { class: "stop card" },
       h("p", { class: "mute" }, i ? `Перевод ${i + 1}, через ${wait(i)} мин` : "Перевод 1, начало"),
       h("h3", {}, money(row.amount)), h("p", { class: "way" }, `${row.sender_account} → ${row.receiver_account}`),
@@ -77,63 +67,73 @@ function roadStops(item) {
       h("a", { class: "btn", href: "#cases/" + encodeURIComponent(item.key) }, "Открыть это дело"))];
 }
 
-function vanStory(item) {
-  const { van, wheels, leftDoor, rightDoor, roof } = buildVan();
-  const coin = h("div", { class: "hang-coin" }), cable = h("div", { class: "cable" }), hook = h("div", { class: "hang" }, cable, coin);
+function moneyStory(item) {
+  const rows = item.tx_ids.map(id => state.byId.get(id)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const { safe, leftDoor, rightDoor } = buildSafe();
+  const coin = h("div", { class: "roll-coin" }), cable = h("div", { class: "cable" }), hook = h("div", { class: "hang" }, cable);
   coin.append(coinLetter("coin-face"));
   const gap = h("span", { class: "gap" }), word = h("div", { class: "word", "aria-hidden": "true" }, h("span", {}, "TRA"), gap, h("span", {}, "E"));
-  const track = h("div", { class: "track" }, roadStops(item)), city = h("div", { class: "city", "aria-hidden": "true" });
-  for (let i = 0; i < 26; i++) city.append(h("i", { style: `height:${34 + (i * 37) % 61}%;width:${70 + (i * 53) % 60}px` }));
-  const clip = h("div", { class: "hang-clip", "aria-hidden": "true" }, hook), space = h("div", { class: "space", "aria-hidden": "true" });
-  space.append(van);
-  const lower = h("div", { class: "lower" }, h("div", { class: "asphalt" }), track), dark = h("div", { class: "dark" }), dusk = h("div", { class: "dark" });
-  const stage = h("div", { class: "stage" }, city, word, lower, dusk, space, clip, dark);
+  const track = h("div", { class: "track" }, transferStops(item, rows)), net = network();
+  // Счета стоят на линии: первый отправитель и получатели. Последний получатель нарисован сейфом
+  const account = id => h("div", { class: "spot " + LEVELS[state.accountById.get(id).risk_level] }, h("b", {}, id), h("span", {}, `риск ${state.accountById.get(id).risk_score}`));
+  const spots = [rows[0].sender_account, ...rows.slice(0, -1).map(row => row.receiver_account)].map(account);
+  const line = h("div", { class: "spots", "aria-hidden": "true" }, spots);
+  const sum = h("b", {}), lens = h("div", { class: "lens", "aria-hidden": "true" }, sum);
+  const owner = h("div", { class: "owner", "aria-hidden": "true" }, rows[rows.length - 1].receiver_account);
+  const space = h("div", { class: "space", "aria-hidden": "true" });
+  space.append(safe);
+  const rail = h("div", { class: "rail" }), lower = h("div", { class: "lower" }, rail, track), dark = h("div", { class: "dark" }), dusk = h("div", { class: "dark" });
+  const stage = h("div", { class: "stage" }, word, lower, line, owner, dusk, space, lens, hook, coin, dark);
+  stage.prepend(net);
   const box = h("section", { class: "story", "aria-label": "Путь денег по одному делу" }, stage);
   let size = null;
 
   function measure() {
     const width = stage.clientWidth, height = stage.clientHeight, road = height * 0.56;
-    const letter = gap.getBoundingClientRect(), frame = stage.getBoundingClientRect();
-    size = { width, height, road, k: Math.min(width / 520, height / 560, 1.45), way: Math.max(0, track.scrollWidth - width),
+    const letter = gap.getBoundingClientRect(), frame = stage.getBoundingClientRect(), cards = [...track.querySelectorAll(".stop.card")];
+    const places = [cards[0].offsetLeft - 17, ...cards.slice(0, -1).map(card => card.offsetLeft + card.offsetWidth + 17)];
+    spots.forEach((spot, i) => { spot.style.left = places[i] + "px"; });
+    size = { width, height, road, places, k: Math.min(width / 620, height / 640, 1.25), way: Math.max(0, track.scrollWidth - width),
       letter: letter.width, x: letter.left - frame.left + letter.width / 2, y: letter.top - frame.top + letter.height / 2 };
     coin.style.width = coin.style.height = letter.width + "px";
   }
   function draw(p, time) {
-    const { width, height, road, k, way } = size;
-    const up = smooth(part(p, 0.02, 0.1)), across = smooth(part(p, 0.09, 0.16)), down = smooth(part(p, 0.16, 0.225)), away = smooth(part(p, 0.235, LOAD));
-    const drive = part(p, LOAD, ROAD), turn = smooth(part(p, ROAD, TURN)), open = smooth(part(p, TURN, DOORS)), fly = part(p, DOORS, 0.985);
+    const { width, height, road, k, way, places, letter } = size;
+    const up = smooth(part(p, 0.02, 0.1)), across = smooth(part(p, 0.09, 0.16)), down = smooth(part(p, 0.16, 0.225)), away = smooth(part(p, 0.225, LOAD));
+    const roll = part(p, LOAD, ROLL), turn = smooth(part(p, ROLL, TURN)), open = smooth(part(p, TURN, DOORS)), fly = part(p, DOORS, 0.985);
 
     // Крюк: длина троса между короткой и длинной, лёгкое качание
-    const stand = road - 107 * k, short = height * 0.2, inside = stand - 10 * k;
-    const cargoX = width / 2 - 47 * k;
-    const long = lerp(lerp(size.y, short, up), inside, down);
-    const length = away ? lerp(long, -size.letter, away) : long;
-    hook.style.transform = `translateX(${lerp(size.x, cargoX, across)}px) rotate(${Math.sin(time * 2) * 0.03 * up * (1 - down * 0.8)}rad)`;
-    cable.style.height = Math.max(0, length) + "px";
-    coin.style.transform = `translate(-50%,-50%) scale(${lerp(1, Math.min(1, 92 * k / size.letter), across)})`;
-    coin.style.opacity = away > 0 ? 0 : 1;
-    // Нижний край окна совпадает с крышей машины: монета уходит внутрь кузова
-    clip.style.height = (down > 0 ? stand - 72 * k : height) + "px";
-    clip.style.visibility = away >= 1 ? "hidden" : "visible";
+    const radius = 44 * k, short = height * 0.2, ground = road - radius;
+    const reach = lerp(lerp(size.y, short, up), ground, down), swing = Math.sin(time * 2) * 0.03 * up * (1 - down), x = lerp(size.x, width / 2, across);
+    hook.style.transform = `translateX(${x}px) rotate(${swing}rad)`;
+    cable.style.height = reach * (1 - away) + "px";
     word.style.opacity = 1 - part(p, 0.08, 0.14);
 
-    // Дорога едет вбок, колёса крутятся на пройденное расстояние
-    const enter = smooth(part(p, 0.07, 0.15)), distance = drive * way, start = (width / 2 + 260 * k) * (1 - enter);
-    track.style.transform = `translateX(${-distance}px)`;
-    lower.style.setProperty("--road", -distance + "px");
-    city.style.transform = `translateX(${-distance * 0.25}px)`;
-    const angle = (distance - start) / (WHEEL * k);
-    wheels.forEach(wheel => { wheel.style.transform = `rotate(${angle}rad)`; });
+    // Монета катится: угол = пройденный путь / радиус
+    const distance = roll * way, into = part(turn, 0, 0.45), scale = lerp(1, radius * 2 / letter, across) * (1 - into * 0.6);
+    coin.style.transform = `translate(${x - Math.sin(swing) * reach}px,${reach * Math.cos(swing)}px) translate(-50%,-50%) scale(${scale}) rotate(${distance / radius}rad)`;
+    coin.style.opacity = 1 - into;
+    track.style.transform = line.style.transform = `translateX(${-distance}px)`;
+    rail.style.setProperty("--road", -distance + "px");
+    net.style.transform = `translateX(${-distance * 0.25}px)`;
+
+    // Лупа: счёт получает цвет риска, когда монета до него дошла
+    const passed = places.filter(place => place - distance <= width / 2).length;
+    spots.forEach((spot, i) => spot.classList.toggle("seen", away > 0 && i < passed));
+    sum.textContent = money(rows[Math.max(0, passed - 1)].amount);
+    lens.style.transform = `translate(${width / 2}px,${ground}px) scale(${k * lerp(0.6, 1, away)})`;
+    lens.style.opacity = away * (1 - into);
+    line.style.opacity = smooth(part(p, 0.1, 0.18)) * (1 - turn);
     lower.style.transform = `translateY(${turn * 60}%)`;
-    lower.style.opacity = city.style.opacity = 1 - turn;
+    lower.style.opacity = net.style.opacity = 1 - turn;
     lower.style.visibility = turn >= 1 ? "hidden" : "visible";
 
-    // Машина: сначала боком, потом дверями к нам, потом летим сквозь кузов
-    const big = lerp(k, Math.min(width / 300, height / 330, 2.3), turn);
-    van.style.transform = `translate3d(${-start}px,${lerp(stand - height / 2, 0, turn)}px,${fly * fly * (VIEW + 60)}px) scale3d(${big},${big},${big}) rotateX(${lerp(-9, 0, turn)}deg) rotateY(${lerp(20, 90, turn)}deg)`;
-    roof.style.transform = `translate3d(${lerp(-330, -50, away)}px,-74px,0) rotateX(90deg)`;
-    roof.style.opacity = part(away, 0, 0.5);
-    roof.classList.toggle("ceiling", turn > 0.6);
+    // Сейф ждёт в конце линии, потом поворачивается к нам, открывается, и мы летим внутрь
+    const small = k * 0.92, big = lerp(small, Math.min(width / 420, height / 470, 1.9), turn), far = way - distance;
+    safe.style.visibility = far < width ? "visible" : "hidden";
+    safe.style.transform = `translate3d(${far}px,${lerp(road - 122 * small - height / 2, 0, turn)}px,${fly * fly * (VIEW + 60)}px) scale3d(${big},${big},${big}) rotateX(${lerp(-10, 0, turn)}deg) rotateY(${lerp(-26, 0, turn)}deg)`;
+    owner.style.transform = `translate(${width / 2 + far}px,${road - 312 * small}px) translateX(-50%)`;
+    owner.style.opacity = far < width ? 1 - turn : 0;
     leftDoor.style.transform = `rotateY(${-110 * open}deg)`;
     rightDoor.style.transform = `rotateY(${110 * open}deg)`;
     dusk.style.opacity = smooth(open);   // вокруг темнеет, пока открываются двери
@@ -250,7 +250,7 @@ function caseTower() {
 /* Собираем историю и двигаем её прокруткой */
 function homeStory() {
   const chain = state.cases.find(c => c.kind === "Цепочка посредников") || state.cases.find(c => c.tx_ids.length > 1);
-  const scenes = [chain && vanStory(chain), daysStory()].filter(Boolean);
+  const scenes = [chain && moneyStory(chain), daysStory()].filter(Boolean);
   const root = h("div", { class: "tale" + (calmMotion.matches ? " still" : "") }, scenes.map(s => s.box), state.cases.length ? caseTower() : null);
   if (calmMotion.matches) { scenes.forEach(s => { if (s.box.classList.contains("days")) s.draw(1); }); return root; }
   let last = 0;
