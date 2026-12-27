@@ -59,7 +59,7 @@ function placeScene(scene, left, width, height, thick, spread = 1) {
 function flowStory(items) {
   const scenes = items.map(flowScene), canvas = h("canvas", { "aria-hidden": "true" }), pen = canvas.getContext("2d");
   const title = h("h1", {}, "Куда ушли деньги");
-  const intro = h("div", { class: "flow-intro" }, h("p", {}, "TRACE Lite проверяет переводы, собирает подозрительные в дела и объясняет каждую оценку. Решение принимает человек."),
+  const intro = h("div", { class: "flow-intro" }, h("p", {}, "Outflow проверяет переводы, собирает подозрительные в дела и объясняет каждую оценку. Решение принимает человек."),
     h("div", { class: "row" }, h("a", { class: "btn", href: "#cases" }, "Разобрать дела"), h("button", { type: "button", class: "btn quiet", onclick: chooseFile }, "Загрузить свой CSV")));
   const captions = scenes.map(({ item }) => h("article", { class: "flow-caption" }, h("h2", {}, item.kind), h("div", {}, h("p", {}, item.story),
     h("a", { class: "linkish", href: "#cases/" + encodeURIComponent(item.key) }, `Открыть дело, риск ${item.risk}`))));

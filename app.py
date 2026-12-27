@@ -1,4 +1,4 @@
-"""TRACE Lite: сервер. Запуск: python app.py, потом открыть http://localhost:8501
+"""Outflow: сервер. Запуск: python app.py, потом открыть http://localhost:8501
 
 Страница лежит в папке web, а здесь только ответы на её запросы. Все расчёты в папке trace_lite.
 """
@@ -229,5 +229,5 @@ def protect(response):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8501))
-    print(f"TRACE Lite открыт: http://localhost:{port}")
+    print(f"Outflow открыт: http://localhost:{port}")
     app.run(host="127.0.0.1", port=port)

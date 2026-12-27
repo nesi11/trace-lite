@@ -1,4 +1,4 @@
-// Страница TRACE Lite. Данные и оценки считает сервер, здесь только показ.
+// Страница Outflow. Данные и оценки считает сервер, здесь только показ.
 "use strict";
 
 const main = document.getElementById("main"), messages = document.getElementById("messages");
@@ -110,7 +110,7 @@ function reportButton(body) {
     button.disabled = true;
     try {
       const answer = await ask("/api/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file: state.file, ...body() }) });
-      const link = h("a", { href: URL.createObjectURL(await answer.blob()), download: "trace-lite-report.pdf" });
+      const link = h("a", { href: URL.createObjectURL(await answer.blob()), download: "outflow-report.pdf" });
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 10000);
     } catch (error) { say(error.message, "bad"); }

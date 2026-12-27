@@ -55,7 +55,7 @@ def make_report(title: str, score: int, level: str, lines: list[str], rows: pd.D
         pdf.multi_cell(0, size * 0.55, text, new_x="LMARGIN", new_y="NEXT")
         pdf.ln(gap)
 
-    write("TRACE Lite, отчёт для аналитика", 9, color="#596780")
+    write("Outflow, отчёт для аналитика", 9, color="#596780")
     write(title, 16, bold=True)
     write(f"Риск {score} из 100, {level}", 13, bold=True, color=COLORS[level])
     for line in lines:
