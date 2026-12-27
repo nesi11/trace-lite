@@ -178,3 +178,10 @@ def check(worlds: int = 20, first: int = 200) -> tuple[dict, pd.DataFrame]:
     table = share.groupby("kind")["found"].agg(["sum", "count"]).reindex(list(SCHEMES)).reset_index()
     table.columns = ["Схема", "Нашли", "Подбросили"]
     return totals, table
+
+
+if __name__ == "__main__":
+    totals, table = check()
+    print(f"Нашли операций: {totals['recall']:.0%}, верных среди отмеченных: {totals['precision']:.0%}, "
+          f"ложных тревог: {totals['false']} из {totals['flagged']}")
+    print(table.to_string(index=False))

@@ -1,4 +1,4 @@
-/* Стиль как у Тамыра: крупный Nunito, синий, объёмные кнопки и карточки с толстой нижней гранью */
+/* Крупный Nunito, синий, объёмные кнопки и карточки с толстой нижней гранью */
 :root {
   color-scheme: light;
   --bg: #fffdf8; --ink: #111a31; --mute: #55637b; --card: #fff; --alt: #eff6ff;
@@ -157,13 +157,22 @@ input[type=range] { width: 100%; height: 30px; accent-color: var(--btn); }
 .answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; } .answers dt { color: var(--mute); font-size: 16px; } .answers dd { margin: 2px 0 0; font-size: 20px; font-weight: 950; line-height: 1.25; overflow-wrap: anywhere; }
 .pickers { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: end; }
 
-/* Проверка */
-.scoreboard { display: grid; grid-template-columns: 330px 1fr; gap: 26px; align-items: start; }
-.scoreboard .stack { gap: 20px; } .stat b { display: block; font-size: 60px; font-weight: 1000; letter-spacing: -.05em; line-height: 1.05; color: var(--blue); }
-.bar { display: grid; grid-template-columns: 190px 1fr 74px; gap: 16px; align-items: center; padding: 9px 0; font-weight: 750; } .bar > :last-child { text-align: right; font-weight: 900; white-space: nowrap; }
+/* Список с поиском */
+.picker { position: relative; }
+.pick-button { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 62px; padding: 8px 18px 8px 12px; text-align: left; border: 2px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 4px var(--edge); }
+.pick-button:hover, .pick-button[aria-expanded=true] { border-color: var(--blue); }
+.pick-text { flex: 1; } .pick-text b { display: block; font-weight: 850; line-height: 1.25; overflow-wrap: anywhere; } .pick-text small { display: block; font-size: 14.5px; line-height: 1.3; font-weight: 600; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chevron { flex: none; width: 11px; height: 11px; margin-top: -5px; border: solid var(--mute); border-width: 0 3px 3px 0; border-radius: 2px; transform: rotate(45deg); transition: transform .15s; }
+[aria-expanded=true] > .chevron { transform: translateY(5px) rotate(225deg); }
+.pick-panel { position: absolute; z-index: 8; left: 0; right: 0; top: calc(100% + 11px); padding: 12px; background: var(--card); border: 2px solid var(--line); border-radius: 20px; box-shadow: 0 6px var(--edge), 0 22px 44px rgb(16 23 40 / .2); }
+.pick-list { max-height: min(400px, 52vh); margin-top: 10px; overflow-y: auto; scrollbar-width: thin; position: relative; }
+.pick-group { position: sticky; top: 0; z-index: 1; padding: 9px 10px 7px; background: var(--card); color: var(--mute); font-size: 15px; font-weight: 850; }
+.pick-row { display: flex; align-items: center; gap: 13px; padding: 7px 10px; border-radius: 13px; cursor: pointer; scroll-margin-top: 40px; }
+.pick-row:hover { background: var(--alt); } .pick-row.active { background: var(--blue-soft); } .pick-row[aria-selected=true] b { color: var(--blue); }
+.pick-note { padding: 10px; font-size: 15px; }
 
 @media (max-width: 1080px) {
-  .split, .with-side, .scoreboard { grid-template-columns: 1fr; } .list { position: static; max-height: 330px; } .side { position: static; max-height: none; }
+  .split, .with-side { grid-template-columns: 1fr; } .list { position: static; max-height: 330px; } .side { position: static; max-height: none; }
   .hero { grid-template-columns: 1fr; gap: 26px; } .owl { max-width: 250px; }
   .three { grid-template-columns: 1fr; } .tabs a { padding: 0 10px; }
 }
@@ -172,6 +181,5 @@ input[type=range] { width: 100%; height: 30px; accent-color: var(--btn); }
   .head, .work, .how, .answers, .pickers { grid-template-columns: 1fr; } .facts { grid-template-columns: 1fr 1fr; justify-content: stretch; }
   .page { padding: 28px 0 52px; } .card { padding: 18px; border-radius: 18px; } .player { grid-template-columns: 1fr; } .player .btn, .hero .player .btn { width: 100%; } .hero .player { grid-template-columns: 1fr; }
   .hero { padding-top: 24px; } .band { padding: 40px 0 48px; } .tools .field { width: 100%; }
-  .bar { grid-template-columns: 1fr auto; gap: 4px 12px; } .bar .progress { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
