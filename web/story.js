@@ -8,136 +8,131 @@ const part = (p, from, to) => clamp((p - from) / (to - from));   // какая �
 const smooth = x => x * x * (3 - 2 * x);
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-const VIEW = 1200;           // расстояние до камеры, то же число в perspective в style.css
 const DAY_MS = 86400000;
-// Доли прокрутки: монета опускается, катится по счетам, сейф поворачивается, двери, пролёт внутрь
-const LOAD = 0.26, ROLL = 0.68, TURN = 0.79, DOORS = 0.87;
+const LIFT = 0.26;     // доля прокрутки, на которой поток поднялся, дальше едем вбок
+const RED = "#ff3a1d";
 
-/* Монета вместо буквы C */
-function coinLetter(cls) {
-  return svg("svg", { viewBox: "0 0 100 100", class: cls, "aria-hidden": "true" },
-    svg("circle", { cx: 50, cy: 50, r: 46, fill: "#ffc64b", stroke: "#19294c", "stroke-width": 6 }),
-    svg("path", { d: "M67 34a24 24 0 1 0 0 32", fill: "none", stroke: "#19294c", "stroke-width": 12, "stroke-linecap": "round" }));
-}
-
-/* Сейф: коробка из плоских граней, двери смотрят на нас */
-function buildSafe() {
-  const face = (cls, w, h, move, ...inside) => {
-    const node = document.createElement("div");
-    node.className = "face " + cls;
-    node.style.cssText = `width:${w}px;height:${h}px;margin:${-h / 2}px 0 0 ${-w / 2}px;transform:${move}`;
-    node.append(...inside);
-    return node;
-  };
-  const dial = svg("svg", { viewBox: "-30 -30 60 60", class: "dial" }, svg("circle", { r: 24, fill: "#dfe9f8", stroke: "#0f1c38", "stroke-width": 3 }),
-    svg("path", { d: "M0-24V24M-24 0H24", stroke: "#0f1c38", "stroke-width": 4 }), svg("circle", { r: 8, fill: "#ffc64b", stroke: "#0f1c38", "stroke-width": 3 }));
-  const leftDoor = face("door left", 120, 240, ""), rightDoor = face("door right", 120, 240, "", dial);
-  leftDoor.style.margin = rightDoor.style.margin = "0";
-  const safe = document.createElement("div");
-  safe.className = "safe";
-  safe.append(
-    face("inside", 238, 238, "translate3d(-118px,0,0) rotateY(90deg)"), face("inside", 238, 238, "translate3d(118px,0,0) rotateY(90deg)"),
-    face("inside bottom", 238, 238, "translate3d(0,118px,0) rotateX(90deg)"), face("inside bottom", 238, 238, "translate3d(0,-118px,0) rotateX(90deg)"),
-    face("inside end", 238, 238, "translate3d(0,0,-118px)"), face("cargo", 110, 110, "translate3d(0,60px,-50px)", coinLetter("coin-face")),
-    face("body", 240, 240, "translate3d(-120px,0,0) rotateY(90deg)"), face("body", 240, 240, "translate3d(120px,0,0) rotateY(90deg)"),
-    face("body top", 240, 240, "translate3d(0,-120px,0) rotateX(90deg)"), face("frame", 240, 240, "translate3d(0,0,120px)", leftDoor, rightDoor));
-  return { safe, leftDoor, rightDoor };
-}
-
-/* Бледная сеть счетов на фоне */
-function network() {
-  const spots = Array.from({ length: 64 }, (_, i) => ({ x: 20 + i * 42, y: 20 + (i * 97) % 260 }));
-  const lines = spots.slice(3).map((spot, i) => `M${spots[i].x} ${spots[i].y}L${spot.x} ${spot.y}`).join("");
-  return svg("svg", { viewBox: "0 0 2720 300", class: "net", "aria-hidden": "true" }, svg("path", { d: lines }), ...spots.map((spot, i) => svg("circle", { cx: spot.x, cy: spot.y, r: i % 3 ? 5 : 8 })));
-}
-
-/* Остановки: по одной на каждый перевод дела */
-function transferStops(item, rows) {
-  const wait = i => Math.round((new Date(rows[i].timestamp) - new Date(rows[i - 1].timestamp)) / 60000);
-  const last = rows[rows.length - 1];
-  return [
-    h("article", { class: "stop first" }, h("h2", {}, `Проследим за ${money(rows[0].amount)}`),
-      h("p", { class: "lead" }, `${item.kind} из открытого файла. ${calmMotion.matches ? "Листайте вправо, чтобы пройти весь путь." : "Листайте вниз: монета пойдёт по счетам, а лупа покажет риск каждого."}`)),
-    ...rows.map((row, i) => h("article", { class: "stop card" },
-      h("p", { class: "mute" }, i ? `Перевод ${i + 1}, через ${wait(i)} мин` : "Перевод 1, начало"),
-      h("h3", {}, money(row.amount)), h("p", { class: "way" }, `${row.sender_account} → ${row.receiver_account}`),
-      h("div", { class: "row" }, badge(row.risk_score, true), h("span", { class: "mute" }, inTable(row.timestamp))))),
-    h("article", { class: "stop last" }, h("h2", {}, `Последний получатель: ${last.receiver_account}`),
-      h("p", { class: "lead" }, item.story),
-      h("a", { class: "btn", href: "#cases/" + encodeURIComponent(item.key) }, "Открыть это дело"))];
-}
-
-function moneyStory(item) {
+/* Поток: толщина ленты равна сумме перевода, счета стоят слева направо по порядку переводов */
+function flowScene(item) {
   const rows = item.tx_ids.map(id => state.byId.get(id)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-  const { safe, leftDoor, rightDoor } = buildSafe();
-  const coin = h("div", { class: "roll-coin" }), cable = h("div", { class: "cable" }), hook = h("div", { class: "hang" }, cable);
-  coin.append(coinLetter("coin-face"));
-  const gap = h("span", { class: "gap" }), word = h("div", { class: "word", "aria-hidden": "true" }, h("span", {}, "TRA"), gap, h("span", {}, "E"));
-  const track = h("div", { class: "track" }, transferStops(item, rows)), net = network();
-  // Счета стоят на линии: первый отправитель и получатели. Последний получатель нарисован сейфом
-  const account = id => h("div", { class: "spot " + LEVELS[state.accountById.get(id).risk_level] }, h("b", {}, id), h("span", {}, `риск ${state.accountById.get(id).risk_score}`));
-  const spots = [rows[0].sender_account, ...rows.slice(0, -1).map(row => row.receiver_account)].map(account);
-  const line = h("div", { class: "spots", "aria-hidden": "true" }, spots);
-  const sum = h("b", {}), lens = h("div", { class: "lens", "aria-hidden": "true" }, sum);
-  const owner = h("div", { class: "owner", "aria-hidden": "true" }, rows[rows.length - 1].receiver_account);
-  const space = h("div", { class: "space", "aria-hidden": "true" });
-  space.append(safe);
-  const rail = h("div", { class: "rail" }), lower = h("div", { class: "lower" }, rail, track), dark = h("div", { class: "dark" }), dusk = h("div", { class: "dark" });
-  const stage = h("div", { class: "stage" }, word, lower, line, owner, dusk, space, lens, hook, coin, dark);
-  stage.prepend(net);
-  const box = h("section", { class: "story", "aria-label": "Путь денег по одному делу" }, stage);
-  let size = null;
+  const column = new Map(), sums = new Map(), first = rows[0].sender_account;
+  // В кольце деньги приходят на тот же счёт: ставим его второй раз, в конце потока. Невидимый знак отличает копию
+  if (item.kind === "Кольцо") rows.forEach((row, i) => { if (row.receiver_account === first) rows[i] = { ...row, receiver_account: first + "\u200b" }; });
+  for (const row of rows) {
+    if (!column.has(row.sender_account)) column.set(row.sender_account, 0);
+    column.set(row.receiver_account, Math.max(column.get(row.receiver_account) || 0, column.get(row.sender_account) + 1));
+    for (const [account, side] of [[row.sender_account, "sent"], [row.receiver_account, "got"]]) {
+      const sum = sums.get(account) || { sent: 0, got: 0 };
+      sum[side] += row.amount;
+      sums.set(account, sum);
+    }
+  }
+  const columns = [];
+  column.forEach((place, account) => (columns[place] ||= []).push(account));
+  return { item, rows, column, columns, sums, most: Math.max(...[...sums.values()].map(s => Math.max(s.sent, s.got))) };
+}
+function placeScene(scene, left, width, height, thick, spread = 1) {
+  const { columns, column, rows, sums } = scene, wave = columns.every(list => list.length === 1), spots = new Map();
+  columns.forEach((list, c) => list.forEach((account, i) => spots.set(account, {
+    x: left + width * lerp(0.24, 0.79, c / (columns.length - 1)),
+    y: wave ? (c % 2 ? 0.05 : -0.05) * height : (i - (list.length - 1) / 2) * spread * Math.min(0.17 * height, 0.5 * height / Math.max(1, list.length - 1)) })));
+  scene.gap = width * 0.55 / (columns.length - 1);
+  // Ленты у счёта лежат стопкой, сверху те, что приходят сверху
+  const out = new Map(), into = new Map(), slot = (used, account, total, size) => {
+    const from = used.get(account) ?? -total / 2;
+    used.set(account, from + size);
+    return from + size / 2;
+  };
+  const order = [...rows].sort((a, b) => spots.get(a.sender_account).y + spots.get(a.receiver_account).y - spots.get(b.sender_account).y - spots.get(b.receiver_account).y);
+  scene.ribbons = order.map(row => {
+    const a = spots.get(row.sender_account), b = spots.get(row.receiver_account), size = Math.max(2, row.amount * thick);
+    // Часть денег остаётся у посредника, поэтому к его счёту лента сужается до суммы, которую он отправил дальше
+    const { got, sent } = sums.get(row.receiver_account), keep = sent && sent < got ? sent / got : 1;
+    return { row, size, end: size * keep, x0: a.x, x1: b.x, y0: a.y + slot(out, row.sender_account, sums.get(row.sender_account).sent * thick, size),
+      y1: b.y + slot(into, row.receiver_account, got * keep * thick, size * keep) };
+  });
+  scene.sources = columns[0].map(account => ({ account, ...spots.get(account), size: sums.get(account).sent * thick }));
+  scene.sinks = [...column.keys()].filter(account => !sums.get(account).sent).map(account => ({ account, ...spots.get(account), size: sums.get(account).got * thick, sum: sums.get(account).got }));
+  scene.middle = [...column.keys()].filter(account => sums.get(account).sent && sums.get(account).got).map(account => ({ account, ...spots.get(account), size: Math.max(sums.get(account).sent, sums.get(account).got) * thick }));
+  Object.assign(scene, { left, width });
+}
+function flowStory(items) {
+  const scenes = items.map(flowScene), canvas = h("canvas", { "aria-hidden": "true" }), pen = canvas.getContext("2d");
+  const title = h("h1", {}, "Куда ушли деньги");
+  const intro = h("div", { class: "flow-intro" }, h("p", {}, "TRACE Lite проверяет переводы, собирает подозрительные в дела и объясняет каждую оценку. Решение принимает человек."),
+    h("div", { class: "row" }, h("a", { class: "btn", href: "#cases" }, "Разобрать дела"), h("button", { type: "button", class: "btn quiet", onclick: chooseFile }, "Загрузить свой CSV")));
+  const captions = scenes.map(({ item }) => h("article", { class: "flow-caption" }, h("h2", {}, item.kind), h("div", {}, h("p", {}, item.story),
+    h("a", { class: "linkish", href: "#cases/" + encodeURIComponent(item.key) }, `Открыть дело, риск ${item.risk}`))));
+  const stage = h("div", { class: "stage" }, canvas, h("div", { class: "flow-title" }, title, intro), captions);
+  const box = h("section", { class: "flow", style: `height:${260 + scenes.length * 130}vh`, "aria-label": "Потоки денег из открытого файла" }, stage);
+  let size = null, born = null;
 
   function measure() {
-    const width = stage.clientWidth, height = stage.clientHeight, road = height * 0.56;
-    const letter = gap.getBoundingClientRect(), frame = stage.getBoundingClientRect(), cards = [...track.querySelectorAll(".stop.card")];
-    const places = [cards[0].offsetLeft - 17, ...cards.slice(0, -1).map(card => card.offsetLeft + card.offsetWidth + 17)];
-    spots.forEach((spot, i) => { spot.style.left = places[i] + "px"; });
-    size = { width, height, road, places, k: Math.min(width / 620, height / 640, 1.25), way: Math.max(0, track.scrollWidth - width),
-      letter: letter.width, x: letter.left - frame.left + letter.width / 2, y: letter.top - frame.top + letter.height / 2 };
-    coin.style.width = coin.style.height = letter.width + "px";
+    const width = stage.clientWidth, height = stage.clientHeight, long = Math.max(width, 980), scale = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = width * scale; canvas.height = height * scale;
+    const thick = (width < 700 ? 0.17 : 0.24) * height / Math.max(...scenes.map(s => s.most));
+    scenes.forEach((scene, i) => placeScene(scene, i * long, long, height, thick));
+    captions.forEach((caption, i) => { caption.style.left = i * long + "px"; caption.style.width = width + "px"; });
+    size = { thick, width, height, long, scale, inset: parseFloat(getComputedStyle(title.parentNode).paddingLeft), way: scenes.length * long - width, ink: getComputedStyle(document.body).color };
+  }
+  // Изгиб в начале ленты, дальше она прямая: там стоит сумма
+  const bend = (r, t) => lerp(r.y0, r.y1, smooth(Math.min(1, t / 0.45))), half = (r, t) => lerp(r.size, r.end, t) / 2;
+  function ribbon(r) {
+    const steps = 40;
+    pen.beginPath();
+    for (let i = 0; i <= steps; i++) pen.lineTo(lerp(r.x0 - 0.5, r.x1 + 0.5, i / steps), bend(r, i / steps) - half(r, i / steps));
+    for (let i = steps; i >= 0; i--) pen.lineTo(lerp(r.x0 - 0.5, r.x1 + 0.5, i / steps), bend(r, i / steps) + half(r, i / steps));
+    pen.fill();
+  }
+  function write(text, x, y, px, color, align, big) {
+    pen.font = big ? `900 ${px}px "Sofia Condensed"` : `600 ${px}px Onest`;
+    pen.fillStyle = color; pen.textAlign = align;
+    pen.fillText(text, x, y + px * 0.34);
   }
   function draw(p, time) {
-    const { width, height, road, k, way, places, letter } = size;
-    const up = smooth(part(p, 0.02, 0.1)), across = smooth(part(p, 0.09, 0.16)), down = smooth(part(p, 0.16, 0.225)), away = smooth(part(p, 0.225, LOAD));
-    const roll = part(p, LOAD, ROLL), turn = smooth(part(p, ROLL, TURN)), open = smooth(part(p, TURN, DOORS)), fly = part(p, DOORS, 0.985);
-
-    // Крюк: длина троса между короткой и длинной, лёгкое качание
-    const radius = 44 * k, short = height * 0.2, ground = road - radius;
-    const reach = lerp(lerp(size.y, short, up), ground, down), swing = Math.sin(time * 2) * 0.03 * up * (1 - down), x = lerp(size.x, width / 2, across);
-    hook.style.transform = `translateX(${x}px) rotate(${swing}rad)`;
-    cable.style.height = reach * (1 - away) + "px";
-    word.style.opacity = 1 - part(p, 0.08, 0.14);
-
-    // Монета катится: угол = пройденный путь / радиус
-    const distance = roll * way, into = part(turn, 0, 0.45), scale = lerp(1, radius * 2 / letter, across) * (1 - into * 0.6);
-    coin.style.transform = `translate(${x - Math.sin(swing) * reach}px,${reach * Math.cos(swing)}px) translate(-50%,-50%) scale(${scale}) rotate(${distance / radius}rad)`;
-    coin.style.opacity = 1 - into;
-    track.style.transform = line.style.transform = `translateX(${-distance}px)`;
-    rail.style.setProperty("--road", -distance + "px");
-    net.style.transform = `translateX(${-distance * 0.25}px)`;
-
-    // Лупа: счёт получает цвет риска, когда монета до него дошла
-    const passed = places.filter(place => place - distance <= width / 2).length;
-    spots.forEach((spot, i) => spot.classList.toggle("seen", away > 0 && i < passed));
-    sum.textContent = money(rows[Math.max(0, passed - 1)].amount);
-    lens.style.transform = `translate(${width / 2}px,${ground}px) scale(${k * lerp(0.6, 1, away)})`;
-    lens.style.opacity = away * (1 - into);
-    line.style.opacity = smooth(part(p, 0.1, 0.18)) * (1 - turn);
-    lower.style.transform = `translateY(${turn * 60}%)`;
-    lower.style.opacity = net.style.opacity = 1 - turn;
-    lower.style.visibility = turn >= 1 ? "hidden" : "visible";
-
-    // Сейф ждёт в конце линии, потом поворачивается к нам, открывается, и мы летим внутрь
-    const small = k * 0.92, big = lerp(small, Math.min(width / 420, height / 470, 1.9), turn), far = way - distance;
-    safe.style.visibility = far < width ? "visible" : "hidden";
-    safe.style.transform = `translate3d(${far}px,${lerp(road - 122 * small - height / 2, 0, turn)}px,${fly * fly * (VIEW + 60)}px) scale3d(${big},${big},${big}) rotateX(${lerp(-10, 0, turn)}deg) rotateY(${lerp(-26, 0, turn)}deg)`;
-    owner.style.transform = `translate(${width / 2 + far}px,${road - 312 * small}px) translateX(-50%)`;
-    owner.style.opacity = far < width ? 1 - turn : 0;
-    leftDoor.style.transform = `rotateY(${-110 * open}deg)`;
-    rightDoor.style.transform = `rotateY(${110 * open}deg)`;
-    dusk.style.opacity = smooth(open);   // вокруг темнеет, пока открываются двери
-    dark.style.opacity = part(fly, 0.72, 0.97);
+    const { width, height, long, scale, way, ink } = size;
+    born ??= time;
+    const lift = smooth(part(p, 0.05, LIFT)), pan = smooth(part(p, LIFT + 0.05, 0.96)) * way;
+    title.parentNode.style.transform = `translateY(${-lift * height}px)`;
+    title.parentNode.style.visibility = lift >= 1 ? "hidden" : "visible";
+    captions.forEach(caption => { caption.style.transform = `translateX(${-pan}px)`; caption.style.opacity = part(p, LIFT - 0.12, LIFT - 0.02); caption.style.visibility = p > LIFT - 0.12 ? "visible" : "hidden"; });
+    placeScene(scenes[0], 0, long, height, size.thick, lerp(0.75, 1, lift));   // под заголовком ветки сжаты, при прокрутке расходятся
+    pen.setTransform(scale, 0, 0, scale, 0, 0);
+    pen.clearRect(0, 0, width, height);
+    pen.save();
+    pen.beginPath(); pen.rect(0, 0, (time - born) * width * 0.75, height); pen.clip();   // при открытии поток вливается слева
+    pen.translate(-pan, height * lerp(width < 700 ? 0.88 : 0.79, 0.66, lift));
+    scenes.forEach((scene, n) => {
+      if (scene.left > pan + width || scene.left + long < pan) return;
+      const wide = scene.sources.every(s => s.size > 30), start = n ? scene.left + long * 0.06 : -40, end = scene.left + long * 0.955;
+      pen.fillStyle = RED;
+      scene.ribbons.forEach(ribbon);
+      if (wide) scene.sources.forEach(s => pen.fillRect(start, s.y - s.size / 2, s.x - start + 1, s.size));
+      scene.sinks.forEach(s => {
+        const tip = Math.min(s.size * 0.42, 60);
+        pen.beginPath(); pen.moveTo(s.x - 1, s.y - s.size / 2); pen.lineTo(end - tip, s.y - s.size / 2); pen.lineTo(end, s.y); pen.lineTo(end - tip, s.y + s.size / 2); pen.lineTo(s.x - 1, s.y + s.size / 2); pen.fill();
+      });
+      // Светлые штрихи бегут по ленте в сторону денег
+      pen.fillStyle = "rgb(255 255 255 / .5)";
+      scene.ribbons.forEach((r, i) => {
+        for (let j = 0; j < Math.max(1, Math.round(r.size / 16)); j++) {
+          const t = ((j * 0.379 + i * 0.217 + time * 0.16) % 1), side = ((j * 0.618) % 1 - 0.5) * 0.8;
+          pen.fillRect(lerp(r.x0, r.x1, t), bend(r, t) + side * r.size, 18, 2);
+        }
+      });
+      const px = Math.min(clamp(height * 0.055, 24, 46), scene.gap * 0.17);
+      const last = new Set(scene.sinks.map(s => s.account + s.sum));   // единственный перевод на последний счёт подписан в самой стрелке
+      scene.ribbons.forEach(r => { if (r.size > px * 0.95 && !last.has(r.row.receiver_account + r.row.amount)) write(money(r.row.amount), r.x1 - 14, r.y1, px, "#fff", "right", true); });
+      if (wide) scene.sources.forEach(s => write(s.account, Math.max(start + 14, scene.left + size.inset), s.y, 17, "#0b0d10", "left"));
+      else scene.sources.forEach(s => write(`${s.account}, ${money(scene.sums.get(s.account).sent)}`, s.x - 12, s.y, 15, ink, "right"));
+      scene.middle.forEach(s => write(s.account, s.x - scene.gap * 0.28, s.y + s.size / 2 + 18, 15, ink, "center"));
+      scene.sinks.forEach(s => {
+        const inside = s.size > px * 0.95, room = end - s.x - 22 - Math.min(s.size * 0.42, 60) / 2;
+        if (inside) write(money(s.sum), s.x + 22, s.y, Math.min(px, room / 3.8), "#fff", "left", true);
+        write(inside ? s.account : `${s.account}, ${money(s.sum)}`, s.x + 22, s.y + s.size / 2 + 18, 15, ink, "left");
+      });
+    });
+    pen.restore();
   }
   return { box, stage, measure, draw };
 }
@@ -170,10 +165,10 @@ function drawFrame(canvas, places, rows) {
     for (const row of list) { const a = places.get(row.sender_account), b = places.get(row.receiver_account); pen.moveTo(a.x, a.y); pen.lineTo(b.x, b.y); }
     pen.stroke();
   };
-  lines(rows.slice(-4000), "rgb(140 170 220 / .16)", 1);
-  lines(risky, "#ff6f85", 2.6);
+  lines(rows.slice(-4000), "rgb(230 236 240 / .13)", 1);
+  lines(risky, RED, 2.6);
   for (const [account, spot] of places) {
-    pen.fillStyle = hot.has(account) ? "#ff6f85" : "#8fa6cf";
+    pen.fillStyle = hot.has(account) ? RED : "#8b979d";
     pen.beginPath(); pen.arc(spot.x, spot.y, hot.has(account) ? 6.5 : 3, 0, Math.PI * 2); pen.fill();
   }
 }
@@ -196,7 +191,7 @@ function daysStory() {
   const digits = String(total).length < 3 ? 2 : String(total).length;
   const count = h("b", {}), date = h("p", { class: "date" }), seen = h("dd", {}), found = h("dd", {}), bar = h("i", {});
   const stage = h("div", { class: "stage" }, h("div", { class: "wrap days-grid" },
-    h("div", {}, h("h2", {}, "Как росла картина"), h("div", { class: "counter" }, h("span", {}, "День"), count, h("span", {}, `из ${total}`)), date,
+    h("div", {}, h("h2", {}, "День за днём"), h("div", { class: "counter" }, h("span", {}, "День"), count, h("span", {}, `из ${total}`)), date,
       h("dl", {}, h("div", {}, h("dt", {}, "Операций"), seen), h("div", {}, h("dt", {}, "С высоким риском"), found)),
       h("div", { class: "days-bar" }, bar), h("ol", { class: "marks" }, marks.map(m => m.node))),
     h("div", { class: "frames", role: "img", "aria-label": "Граф всех счетов: с каждым днём красных связей больше" }, frames)));
@@ -219,40 +214,34 @@ function daysStory() {
   return { box, stage, measure() {}, draw };
 }
 
-/* Башня: каждый этаж открывает своё дело */
-function caseTower() {
-  const floors = state.cases.slice(0, 15), info = h("div", { class: "card floor-info" });
+/* Выбор дела: длина полосы равна сумме, наведите и нажмите */
+function casePicker() {
+  const items = state.cases.slice(0, 15), most = Math.max(...items.map(c => c.amount)), info = h("div", { class: "pick-info" });
   const code = i => "Дело " + String(i + 1).padStart(2, "0");
-  const building = h("div", { class: "building" }), links = floors.map((item, i) => {
-    const link = h("a", { class: "floor " + LEVELS[levelOf(item.risk)], href: "#cases/" + encodeURIComponent(item.key), "aria-label": `${code(i)}: ${item.kind}, риск ${item.risk}`,
-      onmouseenter: () => pick(i), onfocus: () => pick(i), onclick: event => {
-        if (calmMotion.matches || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        event.preventDefault();
-        building.style.transformOrigin = `50% ${(i + 0.5) / floors.length * 100}%`;
-        building.classList.add("enter");
-        setTimeout(() => { if (building.isConnected) go("cases", item.key); }, 420);
-      } }, h("span", {}, code(i)));
-    return link;
-  });
-  building.append(...links);
+  const links = items.map((item, i) => h("a", { class: "lane", href: "#cases/" + encodeURIComponent(item.key), "aria-label": `${code(i)}: ${item.kind}, ${money(item.amount)}, риск ${item.risk}`,
+    onmouseenter: () => pick(i), onfocus: () => pick(i) }, h("i", { style: `width:${Math.max(14, item.amount / most * 100)}%` }, h("span", {}, code(i)))));
   function pick(i) {
-    const item = floors[i];
+    const item = items[i];
     links.forEach((link, n) => link.classList.toggle("lit", n === i));
-    info.replaceChildren(h("p", { class: "mute" }, code(i)), h("div", { class: "row" }, badge(item.risk), h("h3", {}, `${item.kind}: ${money(item.amount)}`)), h("p", {}, item.story),
-      h("a", { class: "btn", href: "#cases/" + encodeURIComponent(item.key) }, "Войти в дело"));
+    info.replaceChildren(h("p", { class: "huge" }, money(item.amount)), h("div", { class: "row" }, badge(item.risk), h("h3", {}, `${code(i)}. ${item.kind}`)), h("p", {}, item.story),
+      h("a", { class: "btn", href: "#cases/" + encodeURIComponent(item.key) }, "Открыть дело"));
   }
   pick(0);
-  return h("section", { class: "wrap page tower", "aria-label": "Башня дел" }, h("div", { class: "tower-text" }, h("h2", {}, "Выберите этаж, внутри дело"),
-    h("p", { class: "lead" }, `Сверху самый высокий риск. ${state.cases.length > floors.length ? `Здесь первые ${floors.length} из ${state.cases.length}, остальные в разделе «Дела».` : ""}`), info),
-  h("div", { class: "tower-side" }, building, h("div", { class: "ground" })));
+  return h("section", { class: "lanes", "aria-label": "Выбор дела" }, h("div", { class: "lanes-text" }, h("h2", {}, "С чего начать"),
+    h("p", { class: "lead" }, `Чем длиннее полоса, тем больше денег в деле. Сверху самый высокий риск.${state.cases.length > items.length ? ` Здесь ${items.length} из ${state.cases.length}, остальные в разделе «Дела».` : ""}`), info), h("div", { class: "lanes-list" }, links));
 }
 
 /* Собираем историю и двигаем её прокруткой */
 function homeStory() {
-  const chain = state.cases.find(c => c.kind === "Цепочка посредников") || state.cases.find(c => c.tx_ids.length > 1);
-  const scenes = [chain && moneyStory(chain), daysStory()].filter(Boolean);
-  const root = h("div", { class: "tale" + (calmMotion.matches ? " still" : "") }, scenes.map(s => s.box), state.cases.length ? caseTower() : null);
-  if (calmMotion.matches) { scenes.forEach(s => { if (s.box.classList.contains("days")) s.draw(1); }); return root; }
+  let items = ["Разделили и собрали", "Цепочка посредников", "Сбор и вывод"].map(kind => state.cases.find(c => c.kind === kind)).filter(Boolean);
+  if (!items.length) items = state.cases.slice(0, 1);   // в файле нет этих схем: показываем самое рискованное дело
+  const first = items.length ? flowStory(items) : null, days = daysStory(), scenes = [first, days].filter(Boolean);
+  const root = h("div", { class: "tale" + (calmMotion.matches ? " still" : "") }, first && first.box, numbersBand(), days && days.box, state.cases.length ? casePicker() : null);
+  if (calmMotion.matches) {   // без движения: первый кадр потока и последний день
+    root.start = () => { const show = () => { if (first) { first.measure(); first.draw(0, 0); first.draw(0, 99); } }; show(); document.fonts.ready.then(show); };
+    if (days) days.draw(1);
+    return root;
+  }
   let last = 0;
   const now = scenes.map(() => null);
   const measure = () => scenes.forEach(s => s.measure());

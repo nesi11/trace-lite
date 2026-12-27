@@ -68,7 +68,7 @@ function moneyGraph(data, options = {}) {
     if (showLabels && (risky || data.steps)) {
       const under = edge.count > 1 ? `переводов: ${edge.count}` : edge.time;
       label = svg("g", { class: "sum", transform: `translate(${middle.x} ${middle.y})` },
-        svg("rect", { x: -48, y: -19, width: 96, height: 38, rx: 10 }),
+        svg("rect", { x: -48, y: -19, width: 96, height: 38, rx: 0 }),
         svg("text", { y: -3 }, edge.amount), svg("text", { y: 13, class: "when" }, under));
       labels.append(label);
     }
@@ -79,8 +79,8 @@ function moneyGraph(data, options = {}) {
     const card = svg("g", { class: `node ${levels[node.level]}` + (node.id === options.focus ? " focus" : ""),
       transform: `translate(${node.x - NODE_W / 2} ${node.y - NODE_H / 2})` });
     card.append(svg("title", {}, `${node.id}: риск ${node.risk}, ${node.level}`),
-      svg("rect", { class: "edge3d", y: 5, width: NODE_W, height: NODE_H, rx: 14 }),
-      svg("rect", { class: "face", width: NODE_W, height: NODE_H, rx: 14 }),
+      svg("rect", { class: "edge3d", y: 5, width: NODE_W, height: NODE_H, rx: 0 }),
+      svg("rect", { class: "face", width: NODE_W, height: NODE_H, rx: 0 }),
       svg("text", { x: NODE_W / 2, y: 21 }, cut(node.id)),
       svg("text", { x: NODE_W / 2, y: 38, class: "score" }, `риск ${node.risk}`));
     if (options.onNode) {

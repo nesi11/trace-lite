@@ -101,7 +101,7 @@ function rowsTable(ids) {
     ids.length > PAGE_SIZE ? h("p", { class: "mute small-text" }, `Показаны первые ${PAGE_SIZE} из ${number(ids.length)}.`) : null);
 }
 const accountLink = account => h("button", { type: "button", class: "linkish", title: "Показать связи счёта", onclick: () => go("graph", "account", account) }, account);
-const legend = () => h("div", { class: "legend" }, [["#cf2f49", "высокий риск"], ["#a85800", "средний"], ["#586a8a", "низкий"]].map(([color, text]) =>
+const legend = () => h("div", { class: "legend" }, [["#d92c10", "высокий риск"], ["#9a5a00", "средний"], ["#5a686f", "низкий"]].map(([color, text]) =>
   h("span", {}, h("i", { style: `background:${color}` }), text)), h("span", {}, "Красная стрелка: операция с риском 70+"));
 
 function reportButton(body) {
@@ -197,31 +197,21 @@ function picker(id, options, chosen, onpick) {
 
 /* Главная */
 function homePage() {
-  const { transactions: tx, accounts, cases } = state;
-  const times = tx.map(t => t.timestamp), first = times[0], last = times[times.length - 1];
-  const risky = tx.filter(t => t.risk_score >= 70).length;
-  const story = cases.find(c => c.kind === "Разделили и собрали") || cases.find(c => c.tx_ids.length > 1);
-  const place = h("div", { style: "min-height:236px" });
-  if (story) fill(place, api("case", { key: story.key }), data => moneyGraph(data, { autoplay: true, zoom: false, minScale: 0.5, onNode: openAccount }));
   const tale = homeStory();
-  const page = h("div", {}, h("section", { class: "night" }, h("div", { class: "wrap hero" },
-    h("div", {}, h("h1", {}, "Найди, куда ушли деньги"),
-      h("p", { class: "lead" }, "TRACE Lite проверяет переводы, собирает подозрительные в дела и простыми словами объясняет каждую оценку. Решение принимает человек."),
-      h("div", { class: "row" }, h("a", { class: "btn", href: "#cases" }, "Разобрать дела"), h("button", { type: "button", class: "btn violet", onclick: chooseFile }, "Загрузить свой CSV"))),
-    h("div", {}, h("div", { class: "card" }, story ? [h("h3", {}, `${story.kind}: ${money(story.amount)}`), h("p", { class: "mute small-text" }, `Дело из открытого файла, риск ${story.risk}`), place]
-        : [h("h3", {}, "Схем из нескольких операций не найдено"), h("p", { class: "mute" }, "Отдельные операции со средним риском смотрите в разделе «Операции».")])))),
-  h("section", { class: "band" }, h("div", { class: "wrap" },
-    h("h2", {}, cases.length ? `${plural(risky, "рискованная операция", "рискованные операции", "рискованных операций")}, а разобрать нужно ${plural(cases.length, "дело", "дела", "дел")}` : "Операций с высоким риском нет"),
-    h("dl", { class: "facts" }, [["Всего операций", number(tx.length)], ["Счетов", number(accounts.length)], ["Общая сумма", money(tx.reduce((sum, t) => sum + t.amount, 0))], ["Период", `${day(first).slice(0, 5)} – ${day(last)}`]]
-      .map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))),
-    h("div", { class: "three" }, cases.slice(0, 3).map(c => caseCard(c))))),
-  tale,
-  h("section", { class: "wrap page" }, h("h2", {}, "Как получается оценка"),
-    h("div", { class: "how", style: "margin-top:24px" },
-      h("div", { class: "card strong" }, h("h3", {}, "Сильный признак даёт 70 и больше"), h("p", {}, "Это целая схема: цепочка посредников, кольцо, сбор и вывод, дробление, ночная серия.")),
-      h("div", { class: "card weak" }, h("h3", {}, "Слабые признаки дают не больше 65"), h("p", {}, "Ночь, новый счёт или крупная сумма бывают и у честных людей, поэтому одних их мало.")))));
+  const page = h("div", {}, state.cases.length ? null : h("section", { class: "wrap page" }, h("h1", {}, "Операций с высоким риском нет"), h("p", { class: "lead" }, "Операции со средним риском смотрите в разделе «Операции».")),
+    tale, h("section", { class: "wrap page" }, h("h2", {}, "Как получается оценка"),
+      h("div", { class: "how", style: "margin-top:24px" },
+        h("div", { class: "card strong" }, h("h3", {}, "Сильный признак даёт 70 и больше"), h("p", {}, "Это целая схема: цепочка посредников, кольцо, сбор и вывод, дробление, ночная серия.")),
+        h("div", { class: "card weak" }, h("h3", {}, "Слабые признаки дают не больше 65"), h("p", {}, "Ночь, новый счёт или крупная сумма бывают и у честных людей, поэтому одних их мало.")))));
   page.addEventListener("shown", () => tale.start && tale.start());
   return page;
+}
+function numbersBand() {
+  const { transactions: tx, accounts, cases } = state, risky = tx.filter(t => t.risk_score >= 70).length;
+  return h("section", { class: "band" }, h("div", { class: "wrap" },
+    h("h2", {}, cases.length ? `${plural(risky, "рискованная операция", "рискованные операции", "рискованных операций")}, а разобрать нужно ${plural(cases.length, "дело", "дела", "дел")}` : "Что в файле"),
+    h("dl", { class: "facts" }, [["Всего операций", number(tx.length)], ["Счетов", number(accounts.length)], ["Общая сумма", money(tx.reduce((sum, t) => sum + t.amount, 0))], ["Период", `${day(tx[0].timestamp).slice(0, 5)} – ${day(tx[tx.length - 1].timestamp)}`]]
+      .map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))))));
 }
 
 /* Дела */
