@@ -1,4 +1,6 @@
-streamlit>=1.40
+flask>=3.0
 pandas>=2.2
 networkx>=3.2
-plotly>=5.24
+matplotlib>=3.8
+fpdf2>=2.8
+pytest>=8

@@ -1,159 +1,233 @@
-"""TRACE Lite. Запуск: streamlit run app.py"""
+"""TRACE Lite: сервер. Запуск: python app.py, потом открыть http://localhost:8501
+
+Страница лежит в папке web, а здесь только ответы на её запросы. Все расчёты в папке trace_lite.
+"""
+import hashlib
+import json
+import os
+from collections import OrderedDict
+from functools import cached_property, lru_cache
 from pathlib import Path
+from threading import Lock
 
-import pandas as pd
-import streamlit as st
+from flask import Flask, Response, abort, jsonify, request
 
-from trace.graph import build_graph, draw, list_schemes, neighbours
-from trace.loader import FileError, load_csv, summary
-from trace.rules import money
-from trace.scoring import HIGH, results_table, score_all
+from trace_lite.cases import STATUSES, build_cases
+from trace_lite.graph import build_graph, describe, layout_account, layout_flow, money_steps, neighborhood
+from trace_lite.loader import DataError, load_csv
+from trace_lite.quality import check
+from trace_lite.report import make_report
+from trace_lite.rules import BIG_AMOUNT
+from trace_lite.scoring import analyze, level, results_csv
+from trace_lite.trace import Tracer
 
-DEMO = Path(__file__).parent / "data" / "transactions.csv"
-COLORS = {"высокий": "#fde2df", "средний": "#fff0cc", "низкий": ""}
-MARKS = {"высокий": "🔴", "средний": "🟠", "низкий": "🟢"}
+ROOT = Path(__file__).parent
+MAX_FILES = 5     # столько последних файлов держим в памяти
+MAX_PATHS = 300   # столько крупных переводов показываем в списке путей
+MAX_NOTE = 2000
 
-st.set_page_config(page_title="TRACE Lite", page_icon="🔎", layout="wide")
-
-
-@st.cache_data(show_spinner="Проверяем файл и считаем риск…")
-def analyse(raw: bytes):
-    loaded = load_csv(raw)
-    operations, accounts = score_all(loaded.data)
-    return loaded.data, loaded.warnings, operations, accounts, build_graph(operations, accounts), list_schemes(loaded.data)
-
-
-def open_graph(account: str):
-    """Кнопка «Показать связи»: открывает раздел «Граф» на нужном счёте."""
-    st.session_state.page = "Граф"
-    st.session_state.graph_mode = "Вокруг счёта"
-    st.session_state.graph_account = account
+app = Flask(__name__, static_folder=str(ROOT / "web"), static_url_path="")
+app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
+app.json.ensure_ascii = False
+app.json.sort_keys = False
 
 
-def show_table(frame: pd.DataFrame, key: str):
-    """Таблица рисков. Возвращает выбранную строку."""
-    colored = frame.style.apply(lambda row: [f"background-color: {COLORS[row['Уровень']]}; color: #1f2328"
-                                             if COLORS[row["Уровень"]] else ""] * len(row), axis=1)
-    event = st.dataframe(colored, hide_index=True, width="stretch", height=430, key=key,
-                         on_select="rerun", selection_mode="single-row",
-                         column_config={"Сумма, ₸": st.column_config.NumberColumn(format="localized"),
-                                        "Получено, ₸": st.column_config.NumberColumn(format="localized"),
-                                        "Отправлено, ₸": st.column_config.NumberColumn(format="localized")})
-    rows = event.selection.rows
-    return rows[0] if rows and rows[0] < len(frame) else 0
+class Workspace:
+    """Один загруженный файл и всё, что мы по нему посчитали."""
+
+    def __init__(self, content: bytes):
+        data, self.warnings = load_csv(content)
+        self.id = file_id(content)
+        self.analysis = analyze(data)
+        self.tx, self.accounts = self.analysis.transactions, self.analysis.accounts
+        self.cases = build_cases(self.analysis)
+        self.tracer = Tracer(self.tx)
+        self.graph = build_graph(self.tx)
+        self.scores = dict(zip(self.accounts["account"], self.accounts["risk_score"]))
+
+    def rows(self, tx_ids):
+        return self.tx[self.tx["transaction_id"].isin(tx_ids)]
+
+    def account_rows(self, account):
+        return self.tx[(self.tx["sender_account"] == account) | (self.tx["receiver_account"] == account)]
+
+    def flow(self, tx_ids) -> dict:
+        """Граф схемы или пути вместе с шагами для проигрывания."""
+        rows = self.rows(tx_ids)
+        graph = build_graph(rows)
+        return {**describe(graph, layout_flow(graph), self.accounts), "steps": money_steps(rows)}
+
+    @cached_property
+    def paths(self) -> list[dict]:
+        """Крупные переводы: сначала те, где деньги пошли дальше, затем по сумме."""
+        big = self.tx[self.tx["amount"] >= BIG_AMOUNT].nlargest(MAX_PATHS, "amount")
+        found = [{"id": i, "length": len(self.tracer.trace(i).tx_ids)} for i in big["transaction_id"]]
+        return sorted(found, key=lambda path: path["length"] == 1)
 
 
-def card(name: str, row, details: str, linked: list[str]):
-    """Карточка с причинами. Решение принимает аналитик."""
-    marked = st.session_state.setdefault("marked", set())
-    with st.container(border=True):
-        st.subheader(f"{MARKS[row.level]} {name}: {row.risk_score} из 100, риск {row.level}")
-        st.caption(details)
-        for reason in row.reasons:
-            st.markdown(f"- {reason}")
-        on = name in marked
-        buttons = st.columns(len(linked) + 1)
-        for column, account in zip(buttons[1:], linked):
-            column.button(f"Показать связи {account}", key=f"graph_{name}_{account}",
-                          on_click=open_graph, args=(account,), width="stretch")
-        if buttons[0].button("Снять отметку" if on else "Отметить для проверки", key=f"mark_{name}", width="stretch"):
-            marked.symmetric_difference_update({name})
-            st.rerun()
-        if on:
-            st.success("Отмечено для проверки")
+def file_id(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()[:16]
 
 
-st.title("TRACE Lite")
-st.caption("Подсказывает аналитику, какие операции проверить первыми. Оценка риска не доказывает вину: решение принимает человек.")
+_opened: OrderedDict[str, Workspace] = OrderedDict()
+_lock = Lock()
 
-uploaded = st.file_uploader("CSV с операциями", type="csv", help="Без файла показаны вымышленные данные организаторов")
-raw = uploaded.getvalue() if uploaded else DEMO.read_bytes()
-if not uploaded:
-    st.info("Сейчас открыт демо-файл с вымышленными операциями. Загрузите свой CSV, чтобы заменить его.")
 
-try:
-    data, warnings, operations, accounts, graph, schemes = analyse(raw)
-except FileError as error:
-    st.error(f"Файл не подошёл. {error}")
-    st.stop()
+def open_file(content: bytes) -> Workspace:
+    key = file_id(content)
+    with _lock:
+        if key not in _opened:
+            _opened[key] = Workspace(content)
+            while len(_opened) > MAX_FILES:
+                _opened.popitem(last=False)
+        _opened.move_to_end(key)
+        return _opened[key]
 
-for text in warnings:
-    st.warning(text)
 
-st.session_state.setdefault("page", "Данные")
-page = st.segmented_control("Раздел", ["Данные", "Риски", "Граф"], key="page", required=True, label_visibility="collapsed")
+def demo() -> Workspace:
+    return open_file((ROOT / "data" / "transactions.csv").read_bytes())
 
-if page == "Данные":
-    totals = summary(data)
-    a, b, c = st.columns(3)
-    a.metric("Операций", f"{totals['operations']:,}".replace(",", " "))
-    b.metric("Счетов", totals["accounts"])
-    c.metric("Общая сумма", money(totals["total"]))
-    st.dataframe(data.rename(columns={
-        "transaction_id": "Операция", "timestamp": "Дата и время", "sender_account": "Отправитель",
-        "receiver_account": "Получатель", "amount": "Сумма, ₸", "channel": "Канал", "city": "Город",
-        "sender_account_age_days": "Возраст счёта, дней"}), hide_index=True, width="stretch", height=480)
 
-elif page == "Риски":
-    view = st.radio("Что смотрим", ["Операции", "Счета"], horizontal=True)
-    levels = st.pills("Уровень риска", list(MARKS), selection_mode="multi", default=["высокий", "средний"],
-                      format_func=lambda x: f"{MARKS[x]} {x}")
-    source = operations if view == "Операции" else accounts
-    shown = source[source["level"].isin(levels)].reset_index(drop=True)
-    st.caption(f"Показано: {len(shown)} из {len(source)}. Высокий риск: {(source['risk_score'] >= HIGH).sum()}. "
-               "Уровни: 0–39 низкий, 40–69 средний, 70–100 высокий. Нажмите на строку слева, чтобы увидеть причины.")
-    if shown.empty:
-        st.info("С таким фильтром ничего нет. Выберите другой уровень.")
-    elif view == "Операции":
-        index = show_table(pd.DataFrame({
-            "Операция": shown["transaction_id"], "Риск": shown["risk_score"], "Уровень": shown["level"],
-            "Главная причина": shown["reasons"].str[0], "Сумма, ₸": shown["amount"],
-            "Отправитель": shown["sender_account"], "Получатель": shown["receiver_account"],
-            "Дата и время": shown["timestamp"].dt.strftime("%d.%m.%Y %H:%M")}), "ops")
-        row = shown.iloc[index]
-        card(row.transaction_id, row, f"{row.sender_account} → {row.receiver_account}, {money(row.amount)}, "
-                                      f"{row.timestamp:%d.%m.%Y %H:%M}, {row.city}, {row.channel}",
-             [row.sender_account, row.receiver_account])
+def current(key: str | None) -> Workspace:
+    """Файл, который открыт на странице. Без номера берём демо-файл."""
+    if not key:
+        return demo()
+    with _lock:
+        if key in _opened:
+            return _opened[key]
+    demo_file = demo()
+    if key == demo_file.id:
+        return demo_file
+    abort(410, "Сервер перезапускался и забыл этот файл. Загрузите CSV ещё раз.")
+
+
+def as_json(work: Workspace) -> Response:
+    transactions = work.tx.assign(timestamp=work.tx["timestamp"].dt.strftime("%Y-%m-%dT%H:%M:%S"))
+    # to_json сам превращает пустой возраст в null
+    tables = [json.loads(table.to_json(orient="records")) for table in (transactions, work.accounts)]
+    return jsonify(
+        file=work.id, warnings=work.warnings, transactions=tables[0], accounts=tables[1],
+        big_amount=BIG_AMOUNT, statuses=STATUSES,
+        cases=[{"key": c.key, "kind": c.kind, "risk": c.risk, "amount": float(c.amount), "accounts": c.accounts,
+                "tx_ids": c.tx_ids, "story": c.story, "start": c.start.isoformat(), "end": c.end.isoformat()}
+               for c in work.cases])
+
+
+@app.get("/")
+def page():
+    return app.send_static_file("index.html")
+
+
+@app.get("/api/file")
+def get_file():
+    return as_json(current(request.args.get("file")))
+
+
+@app.post("/api/file")
+def upload():
+    try:
+        return as_json(open_file(request.get_data()))
+    except DataError as error:
+        abort(400, str(error))
+
+
+@app.get("/api/case")
+def get_case():
+    work, key = current(request.args.get("file")), request.args.get("key")
+    case = next((c for c in work.cases if c.key == key), None) or abort(404, "Такого дела нет в этом файле.")
+    return jsonify(work.flow(case.tx_ids))
+
+
+@app.get("/api/paths")
+def get_paths():
+    return jsonify(current(request.args.get("file")).paths)
+
+
+@app.get("/api/path")
+def get_path():
+    work, tx_id = current(request.args.get("file")), request.args.get("tx")
+    if tx_id not in work.tracer.rows:
+        abort(404, "Такой операции нет в этом файле.")
+    path = work.tracer.trace(tx_id)
+    return jsonify(**work.flow(path.tx_ids), tx_ids=path.tx_ids, sources=path.sources, middle=path.middle,
+                   receivers=[{"account": a, "amount": total} for a, total in path.receivers.items()],
+                   returned=path.returned)
+
+
+@app.get("/api/account")
+def get_account():
+    work, account = current(request.args.get("file")), request.args.get("account")
+    if account not in work.scores:
+        abort(404, "Такого счёта нет в этом файле.")
+    steps = 2 if request.args.get("steps") == "2" else 1
+    graph, hidden = neighborhood(work.graph, account, steps, work.scores)
+    return jsonify(**describe(graph, layout_account(graph, account), work.accounts), hidden=hidden,
+                   tx_ids=work.account_rows(account)["transaction_id"].tolist())
+
+
+@app.post("/api/report")
+def report():
+    asked = request.get_json()
+    work = current(asked.get("file"))
+    note = str(asked.get("note") or "")[:MAX_NOTE]
+    status = asked.get("status") if asked.get("status") in STATUSES else ""
+    if "case" in asked:
+        case = next((c for c in work.cases if c.key == asked["case"]), None) or abort(404, "Такого дела нет.")
+        title, score, lines, rows = f"{case.kind}: {case.accounts[0]}", case.risk, [case.story], work.rows(case.tx_ids)
+        graph = build_graph(rows)
+        places = layout_flow(graph)
     else:
-        index = show_table(pd.DataFrame({
-            "Счёт": shown["account"], "Риск": shown["risk_score"], "Уровень": shown["level"],
-            "Главная причина": shown["reasons"].str[0], "Получено, ₸": shown["received"],
-            "Отправлено, ₸": shown["sent"]}), "accs")
-        row = shown.iloc[index]
-        card(row.account, row, f"Получено {money(row.received)}, отправлено {money(row.sent)}", [row.account])
-    st.download_button("Скачать results.csv", results_table(operations).to_csv(index=False), "results.csv", "text/csv")
+        account = asked.get("account")
+        if account not in work.scores:
+            abort(404, "Такого счёта нет в этом файле.")
+        row = work.accounts.set_index("account").loc[account]
+        title, score, lines, rows = f"Счёт {account}", int(row.risk_score), row.reasons, work.account_rows(account)
+        graph = build_graph(rows)
+        places = layout_account(graph, account)
+    levels = dict(zip(work.accounts["account"], work.accounts["risk_level"]))
+    pdf = make_report(title, score, level(score), lines, rows.sort_values("timestamp"), graph, places,
+                      levels, status, note)
+    return Response(pdf, mimetype="application/pdf")
 
-else:
-    st.session_state.setdefault("graph_mode", "Найденные схемы")
-    mode = st.radio("Что показать", ["Найденные схемы", "Вокруг счёта"], key="graph_mode", horizontal=True)
-    names = accounts["account"].tolist()
 
-    if mode == "Найденные схемы":
-        if not schemes:
-            st.info("Цепочек, кругов и разделений в этом файле не нашлось. Посмотрите связи отдельного счёта.")
-        else:
-            st.caption(f"Найдено схем: {len(schemes)}. Стрелка показывает, куда ушли деньги. Наведите на точку, чтобы увидеть причину.")
-            scheme = st.selectbox("Схема", schemes, format_func=lambda item: item.title)
-            rows = operations[operations["transaction_id"].isin(scheme.transaction_ids)].sort_values("timestamp")
-            st.plotly_chart(draw(build_graph(rows, accounts), scheme.positions, labels=True), width="stretch", key="scheme_plot")
-            st.dataframe(pd.DataFrame({
-                "Операция": rows["transaction_id"], "Время": rows["timestamp"].dt.strftime("%d.%m.%Y %H:%M"),
-                "Отправитель": rows["sender_account"], "Получатель": rows["receiver_account"],
-                "Сумма, ₸": rows["amount"], "Риск": rows["risk_score"]}), hide_index=True, width="stretch",
-                column_config={"Сумма, ₸": st.column_config.NumberColumn(format="localized")})
-    else:
-        if st.session_state.get("graph_account") not in names:
-            st.session_state.graph_account = names[0]
-        left, middle, right = st.columns([2, 1, 2], vertical_alignment="bottom")
-        account = left.selectbox("Счёт (сначала самые рискованные)", names, key="graph_account")
-        steps = middle.radio("Шагов от счёта", [1, 2], index=1, horizontal=True)
-        only_risky = right.toggle("Только подозрительные переводы", value=True, help="Переводы с риском 40 и выше")
-        part, hidden = neighbours(graph, account, steps, only_risky)
-        if len(part) == 1:
-            st.info("У этого счёта нет подозрительных переводов. Выключите фильтр, чтобы увидеть обычные.")
-        else:
-            st.plotly_chart(draw(part, center=account, labels=len(part) <= 6), width="stretch", key="account_plot")
-            st.caption("Выбранный счёт крупнее и с толстой рамкой. Красные стрелки: переводы, которые стоит проверить."
-                       + (f" Не поместилось счетов: {hidden}, показаны самые близкие и рискованные." if hidden else ""))
-        row = accounts[accounts["account"] == account].iloc[0]
-        card(account, row, f"Получено {money(row.received)}, отправлено {money(row.sent)}", [])
+@app.get("/api/results.csv")
+def get_results():
+    return Response(results_csv(current(request.args.get("file")).analysis), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=results.csv"})
+
+
+@lru_cache(maxsize=1)
+def quality() -> dict:
+    totals, table = check()
+    return {**{name: float(value) for name, value in totals.items()},
+            "schemes": [{"kind": kind, "found": int(found), "planted": int(planted)}
+                        for kind, found, planted in table.itertuples(index=False)]}
+
+
+@app.get("/api/check")
+def get_check():
+    return jsonify(quality())
+
+
+@app.errorhandler(400)
+@app.errorhandler(404)
+@app.errorhandler(410)
+@app.errorhandler(413)
+@app.errorhandler(500)
+def show_error(error):
+    texts = {413: "Файл больше 50 МБ. Разделите его на части.", 500: "Ошибка на сервере. Попробуйте ещё раз."}
+    return jsonify(error=texts.get(error.code, error.description)), error.code
+
+
+@app.after_request
+def protect(response):
+    """Страница загружает только свои файлы: чужой код из имени счёта не запустится."""
+    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8501))
+    print(f"TRACE Lite открыт: http://localhost:{port}")
+    app.run(host="127.0.0.1", port=port)
